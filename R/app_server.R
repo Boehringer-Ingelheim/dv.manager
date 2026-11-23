@@ -77,15 +77,6 @@ app_server_ <- function(input, output, session, opts) {
 
   log_inform(sprintf("Filtering key: %s", filter_key_var))
 
-  url_parameters <- shiny::reactiveVal()
-
-  shiny::observe({
-    url_parameters(shiny::parseQueryString(session$clientData$url_search))
-    if (!is.null(url_parameters()[["data_name"]])) {
-      shiny::updateSelectizeInput(inputId = "selector", selected = url_parameters()[["data_name"]])
-    }
-  })
-
   selected_dataset_list <- sm_mr(
     {
       dataset_list_name <- input[[ID$DATASET_LIST_SELECTOR]]
@@ -349,7 +340,6 @@ app_server_ <- function(input, output, session, opts) {
     unfiltered_dataset_list = unfiltered_dataset_list,
     filtered_dataset_list = filtered_dataset_list,
     unfiltered_dataset_list_with_filter_info = unfiltered_dataset_list_with_filter_info,
-    url_parameters = url_parameters,
     dataset_name = shiny::reactive({
       log_warn(
         "(Message for the module developer) afmm[[\"dataset_name\"]]() will be deprecated in future versions. Please replace by attr(afmm[[\"unfiltered_dataset_list_with_filter_info\"]]()[[\"unfiltered_dataset_list\"]], \"dataset_list_name\")."
