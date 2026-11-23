@@ -35,17 +35,6 @@ app_server_ <- function(input, output, session, opts) {
   ..t$add_period("app_server_", TRUE)
   on.exit(..t$add_period("app_server_", FALSE), add = TRUE)
 
-  # Inject tools available for the rest of modules
-  session$userData$manager_utils <- list(
-    switch_tab = function(selected) {
-      .Defunct(
-        "affm[[\"utils\"]][[\"switch_function\"]]",
-        msg = "Switch function has been moved to the list of arguments passed to the module"
-      )
-      session$sendCustomMessage("set_active_tab", list(tab_id = selected))
-    }
-  )
-
   afmm_static <- opts[["afmm_static"]]
   dataset_lists <- afmm_static[["data"]]
   module_names <- afmm_static[["module_names"]]
