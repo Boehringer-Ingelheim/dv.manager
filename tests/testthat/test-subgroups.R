@@ -519,7 +519,7 @@ local({
       app$click(selector = "#subgroup-add_subgroup")
       app$wait_for_idle()
 
-      app$set_inputs("selector" = "list2")
+      app$set_inputs(!!ID$DATASET_LIST_SELECTOR := "list2")
 
       exported <- get_exported_values(app, subgroup[["dataset"]])
       dataset <- exported[["dataset"]]
@@ -560,7 +560,7 @@ local({
       app$click(selector = "#subgroup-add_subgroup")
       app$wait_for_idle()
 
-      app$set_inputs("selector" = "list2")
+      app$set_inputs(!!ID$DATASET_LIST_SELECTOR := "list2")
 
       exported <- get_exported_values(app, subgroup[["dataset"]])
       dataset <- exported[["dataset"]]

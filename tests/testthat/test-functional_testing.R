@@ -105,7 +105,7 @@ local({
     {
       testServer(app_server_test(testing_options), {
         # Test we can select one
-        session$setInputs(selector = "mpg_wt")
+        session$setInputs(!!ID$DATASET_LIST_SELECTOR := "mpg_wt")
         # Test it is loaded and available in the app
         expect_equal(unfiltered_dataset_list(), datasets[["mpg_wt"]], ignore_attr = TRUE)
         # Test when passed through identity module is the same as the input one
@@ -121,7 +121,7 @@ local({
     ),
     {
       testServer(app_server_test(testing_options), {
-        session$setInputs(selector = "mpg_carb") # Test we can select one using the label provided
+        session$setInputs(!!ID$DATASET_LIST_SELECTOR := "mpg_carb") # Test we can select one using the label provided
         expect_equal(unfiltered_dataset_list(), datasets[["mpg_carb"]], ignore_attr = TRUE)
       })
     }
@@ -134,7 +134,7 @@ local({
     ),
     {
       testServer(app_server_test(testing_options), {
-        session$setInputs(selector = "mpg_carb") # Test we can select one
+        session$setInputs(!!ID$DATASET_LIST_SELECTOR := "mpg_carb") # Test we can select one
         expect_equal(output$dataset_name, "Dataset name: mpg_carb") # Test the output is the expected
       })
     }
@@ -147,9 +147,9 @@ local({
     ),
     {
       testServer(app_server_test(testing_options), {
-        session$setInputs(selector = "mpg_carb") # Test we can select one
+        session$setInputs(!!ID$DATASET_LIST_SELECTOR := "mpg_carb") # Test we can select one
         expect_equal(unfiltered_dataset_list(), datasets[["mpg_carb"]], ignore_attr = TRUE) # Test expected output
-        session$setInputs(selector = "mpg_wt") # Test we can select another one
+        session$setInputs(!!ID$DATASET_LIST_SELECTOR := "mpg_wt") # Test we can select another one
         expect_equal(unfiltered_dataset_list(), datasets[["mpg_wt"]], ignore_attr = TRUE)
       })
     }
@@ -162,9 +162,9 @@ local({
     ),
     {
       testServer(app_server_test(testing_options), {
-        session$setInputs(selector = "mpg_carb") # Test we can select one
+        session$setInputs(!!ID$DATASET_LIST_SELECTOR := "mpg_carb") # Test we can select one
         expect_equal(unfiltered_dataset_list(), datasets[["mpg_carb"]], ignore_attr = TRUE) # Test expected output
-        session$setInputs(selector = "mpg_wt") # Test we can select another one
+        session$setInputs(!!ID$DATASET_LIST_SELECTOR := "mpg_wt") # Test we can select another one
         expect_equal(unfiltered_dataset_list(), datasets[["mpg_wt"]], ignore_attr = TRUE)
       })
     }
@@ -179,7 +179,7 @@ local({
       withr::local_locale(.new = list("LC_TIME" = "en_US.UTF-8"))
 
       testServer(app_server_test(testing_options), {
-        session$setInputs(selector = "mpg_carb")
+        session$setInputs(!!ID$DATASET_LIST_SELECTOR := "mpg_carb")
         expect_equal(output$dataset_date, "Dataset date: 2021-Jan-13 (UTC) - 2021-Jan-14 (UTC)")
       })
     }
@@ -266,27 +266,13 @@ local({
       )
 
       testServer(app_server_test(testing_options), {
-        session$setInputs(selector = "mpg_carb")
+        session$setInputs(!!ID$DATASET_LIST_SELECTOR := "mpg_carb")
         expect_equal(output$dataset_date, "Dataset date: Date unavailable")
       }) |>
         expect_warning(regexp = "(?:mpg|carb|wt) has no date. no meta attribute or no mtime entry") |>
         expect_warning(regexp = "(?:mpg|carb|wt) has no date. no meta attribute or no mtime entry")
     }
   )
-
-  # nolint start
-  # test_that(
-  #   paste(
-  #     component,
-  #     "should expose a variable url_parameters variable that will give access to the parameters passed
-  #      to the app through the url when launched
-  #      "
-  #   ),
-  #   {
-  #     skip("Untestable from development without selenium/URL disabled")
-  #   }
-  # )
-  # nolint end
 })
 
 # nolint end

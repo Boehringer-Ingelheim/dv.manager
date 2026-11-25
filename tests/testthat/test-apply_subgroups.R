@@ -83,7 +83,7 @@ local({
 
     res <- NULL
     shiny::testServer(app_server_test(testing_options), {
-      session$setInputs(selector = "DL")
+      session$setInputs(!!ID$DATASET_LIST_SELECTOR := "DL")
       subgroups[["subgroups"]](!!subgroups)
       # The filter info only updates when the filter sends its state, which the filter does after subgroups change
       session$setInputs(`filter-filter_state_json_input` = empty_filter)

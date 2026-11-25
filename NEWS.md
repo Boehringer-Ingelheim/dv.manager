@@ -10,6 +10,9 @@
    - `filtered dataset list` is always included
    - Adds `fvextra`, to the template
    - ODG vignette describes the document contents and chunk labelling conventions 
+   - The dataset list selector input id changes from `selector` to `dataset_list_selector`. Tests that switch the
+     dataset list with `set_inputs(selector = ...)` and bookmarks saved with earlier versions must use the new id
+   - `afmm[["url_parameters"]]` is removed, and the `data_name` URL parameter no longer selects the dataset list
 
 # dv.manager 3.2.2-9001
 

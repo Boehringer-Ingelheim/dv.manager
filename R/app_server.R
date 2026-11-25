@@ -88,7 +88,7 @@ app_server_ <- function(input, output, session, opts) {
 
   selected_dataset_list <- sm_mr(
     {
-      dataset_list_name <- input[["selector"]]
+      dataset_list_name <- input[[ID$DATASET_LIST_SELECTOR]]
       shiny::req(checkmate::test_string(dataset_list_name, min.chars = 1))
       ..t$add_period("selected_dataset_list", TRUE)
       on.exit(..t$add_period("selected_dataset_list", FALSE))
@@ -354,7 +354,7 @@ app_server_ <- function(input, output, session, opts) {
       log_warn(
         "(Message for the module developer) afmm[[\"dataset_name\"]]() will be deprecated in future versions. Please replace by attr(afmm[[\"unfiltered_dataset_list_with_filter_info\"]]()[[\"unfiltered_dataset_list\"]], \"dataset_list_name\")."
       )
-      input$selector
+      input[[ID$DATASET_LIST_SELECTOR]]
     }),
     dataset_metadata = list(
       name = shiny::reactive({
@@ -442,7 +442,7 @@ app_server_ <- function(input, output, session, opts) {
   if (length(dataset_lists) > 0) {
     # Not a fan of priorities, but this should run first thing whenever there is a new value in the selector
     shiny::observeEvent(
-      input[["selector"]],
+      input[[ID$DATASET_LIST_SELECTOR]],
       session[["sendCustomMessage"]]("dv_manager_show_overlay", list(message = "Loading dataset")),
       priority = 1000
     )
@@ -460,7 +460,7 @@ app_server_ <- function(input, output, session, opts) {
   # Dataset name and date
 
   output$dataset_name <- shiny::renderText({
-    paste0("Dataset name: ", input$selector)
+    paste0("Dataset name: ", input[[ID$DATASET_LIST_SELECTOR]])
   })
 
   date_range <- sm_mr(

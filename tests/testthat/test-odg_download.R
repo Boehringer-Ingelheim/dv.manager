@@ -63,7 +63,7 @@ local({
     for (case in names(load_fns)) {
       spy <- local_ui_spy()
       shiny::testServer(app_server_test(odg_options(load_fns[[case]])), {
-        session$setInputs(selector = "D1")
+        session$setInputs(!!ID$DATASET_LIST_SELECTOR := "D1")
         session$setInputs(`filter-filter_state_json_input` = filter_json("AGE"))
         session$setInputs(odg_code_menu = ODG$VAL$ODG_ALL)
       })
@@ -73,7 +73,7 @@ local({
 
     spy <- local_ui_spy()
     shiny::testServer(app_server_test(odg_options(valid_load_fn)), {
-      session$setInputs(selector = "D1")
+      session$setInputs(!!ID$DATASET_LIST_SELECTOR := "D1")
       session$setInputs(`filter-filter_state_json_input` = filter_json("AGE"))
       session$setInputs(odg_code_menu = ODG$VAL$ODG_ALL)
     })
@@ -85,7 +85,7 @@ local({
     # The menu refuses an invalid load_fn, the download handler must not rely on it
     spy <- local_ui_spy()
     shiny::testServer(app_server_test(odg_options("not a function")), {
-      session$setInputs(selector = "D1")
+      session$setInputs(!!ID$DATASET_LIST_SELECTOR := "D1")
       session$setInputs(`filter-filter_state_json_input` = filter_json("AGE"))
       session$setInputs(output_format = ODG$OUTPUT_FORMAT$PDF, odg_file_name = "report")
       expect_error(output[[ODG$ID$ODG_CODE]])
@@ -95,7 +95,7 @@ local({
     # A filter that cannot be applied ends the code expansion with a silent error
     spy <- local_ui_spy()
     shiny::testServer(app_server_test(odg_options(valid_load_fn)), {
-      session$setInputs(selector = "D1")
+      session$setInputs(!!ID$DATASET_LIST_SELECTOR := "D1")
       session$setInputs(`filter-filter_state_json_input` = filter_json("MISSING"))
       session$setInputs(output_format = ODG$OUTPUT_FORMAT$PDF, odg_file_name = "report")
       expect_error(output[[ODG$ID$ODG_CODE]])

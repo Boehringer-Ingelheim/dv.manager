@@ -50,7 +50,7 @@ test_that("the generated code keeps the same rows as the app when filter bounds 
   )
 
   shiny::testServer(app_server_test(testing_options), {
-    session$setInputs(selector = "DL")
+    session$setInputs(!!ID$DATASET_LIST_SELECTOR := "DL")
     session$setInputs(`filter-filter_state_json_input` = precision_filter_json(-1 / 3, 400 / 3))
 
     # The download handler's path: the selected data stands in for `load_fn`, then expand, deparse and format
@@ -83,7 +83,7 @@ test_that("the generated code stops with the filter errors when the filter does 
   )
 
   shiny::testServer(app_server_test(testing_options), {
-    session$setInputs(selector = "DL")
+    session$setInputs(!!ID$DATASET_LIST_SELECTOR := "DL")
     session$setInputs(`filter-filter_state_json_input` = precision_filter_json(-1 / 3, 400 / 3))
 
     ec <- shinymeta::newExpansionContext()
