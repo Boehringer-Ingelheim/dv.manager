@@ -8,7 +8,8 @@ app_server <- function(input = NULL, output = NULL, session = NULL) {
     "reload_period" = get_config("reload_period"),
     "filter_info" = get_config("filter_info"),
     "enable_subgroup" = get_config("subgroup")[["enable"]],
-    "enable_odg" = get_config("odg")[["enable"]]
+    "enable_odg" = get_config("odg")[["enable"]],
+    "onBookmarked" = function(...) shiny::onBookmarked(...)
   )
 
   app_server_(input, output, session, opts)
@@ -52,6 +53,8 @@ app_server_ <- function(input, output, session, opts) {
   reload_period <- opts[["reload_period"]]
   filter_info <- opts[["filter_info"]]
   enable_subgroup <- opts[["enable_subgroup"]]
+
+  onBookmarked <- opts[["onBookmarked"]]
 
   public_odg_ids <- do.call(poc, unclass(ODG$VARNAME)[!endsWith(names(ODG$VARNAME), "_")])
   afmm_static[["odg"]] <- list(
@@ -258,11 +261,28 @@ app_server_ <- function(input, output, session, opts) {
   }
 
   if (length(dataset_lists) > 0) {
-    # Not a fan of priorities, but this should run first thing whenever there is a new value in the selector
+    # Dataset list is fixed for the session
+    # Selecting another one bookmarks the app with the new selection
+    # And opens it in a new tab
     shiny::observeEvent(
       input[[ID$DATASET_LIST_SELECTOR]],
-      session[["sendCustomMessage"]]("dv_manager_show_overlay", list(message = "Loading dataset")),
-      priority = 1000
+      {
+        loaded_dataset_list_name <- attr(dataset_list, "dataset_list_name")
+        requested_dataset_list_name <- input[[ID$DATASET_LIST_SELECTOR]]
+        shiny::req(!identical(requested_dataset_list_name, loaded_dataset_list_name))
+
+        # onBookmarked() errors in modules, it lives in the root session.
+        # Registered and unregistered so when using the regular bookmark butto the behavior is the same
+        unregister <- onBookmarked(function(url) {
+          shiny::showModal(dataset_list_new_tab_modal(input[[ID$DATASET_LIST_SELECTOR]], loaded_dataset_list_name, url))
+        })
+        session[["doBookmark"]]()
+        unregister()
+
+        # Bookmark holds the selection so we return it back to the previous dataset
+        shiny::updateSelectInput(session, ID$DATASET_LIST_SELECTOR, selected = loaded_dataset_list_name)
+      },
+      ignoreInit = TRUE
     )
     # Once everything data is ready we wait until all modules have been processed. Onflushed runs once all observers and
     # outputs are finished.
@@ -278,7 +298,7 @@ app_server_ <- function(input, output, session, opts) {
   # Dataset name and date
 
   output$dataset_name <- shiny::renderText({
-    paste0("Dataset name: ", input[[ID$DATASET_LIST_SELECTOR]])
+    paste0("Dataset name: ", attr(dataset_list, "dataset_list_name"))
   })
 
   date_range <- local({
@@ -607,4 +627,37 @@ app_server_test <- function(opts) {
   # Remove opts argument. It will be taken from this closure
   f <- rlang::new_function(rlang::exprs(input = , output = , session = ), rlang::fn_body(app_server_))
   f
+}
+
+#' Modal offering a dataset list bookmark in a new tab
+#'
+#' @param requested_dataset_list_name `[character(1)]` dataset list restored by `url`
+#' @param loaded_dataset_list_name `[character(1)]` dataset list kept by the current tab
+#' @param url `[character(1)]` bookmark URL
+#' @return `[shiny.tag]` modal dialog
+#' @details The tab opens from the button's click handler, a `window.open()` from a server message is not a user
+#' gesture and popup blockers stop it. A `<button>` and not an `<a>` because Bootstrap 5 cancels the navigation of an
+#' `<a data-bs-dismiss>`.
+#' @keywords internal
+dataset_list_new_tab_modal <- function(requested_dataset_list_name, loaded_dataset_list_name, url) {
+  # .noWS keeps the punctuation next to the name, "on a." and not "on a ."
+  name <- function(x) shiny::tags[["strong"]](x, .noWS = "outside")
+
+  shiny::modalDialog(
+    title = sprintf("Open \"%s\" in a new tab?", requested_dataset_list_name),
+    shiny::p(class = "mb-0", "This tab stays on ", name(loaded_dataset_list_name), "."),
+    footer = shiny::tagList(
+      shiny::modalButton("Stay here"),
+      shiny::tags[["button"]](
+        type = "button",
+        class = "btn btn-primary",
+        `data-bs-dismiss` = "modal",
+        `data-url` = url,
+        onclick = "window.open(this.dataset.url, '_blank');",
+        "Open in new tab",
+        shiny::icon("arrow-up-right-from-square", class = "ms-1")
+      )
+    ),
+    easyClose = TRUE
+  )
 }
