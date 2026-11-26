@@ -63,6 +63,22 @@ app_server_ <- function(input, output, session, opts) {
 
   ######################################
 
+  # TODO: Check when several users load the app datasets are loaded only once
+  # Current state (commit following 4e1cd920e2ef3c247ff5954615fd70d5fdf2af5e)
+  #   - Static dataset lists are not duplicated. R copy on demand prevents this
+  #     - Subgroups add only their new columns per session
+  #     - Filtered_dataset makes a copy of the filtered rows
+  #   - Dataset lists given as functions are generally duplicated once sessions use two or more of them.
+  #     - `cache_dataset_list_function()` holds a single list per process: a session on FN2 replaces the cached FN1, the
+  #     sessions on FN1 keep their copy, and the next FN1 session loads a second copy. Not sure we want to touch this
+  #     currently.
+  #   Measured using `lobstr::obj_size()`
+  #   Through the server: keep `dataset_list` from several testServer() sessions with `<<-` and compare the same way
+
+  # TODO: Fix unfiltered_blablaba_info
+
+  # TODO: Run checkers more efficiently
+
   selected_dataset_list <- local({
     ..t$add_period("selected_dataset_list", TRUE)
     on.exit(..t$add_period("selected_dataset_list", FALSE))
@@ -88,8 +104,6 @@ app_server_ <- function(input, output, session, opts) {
     dataset_list
   })
 
-  # Subgroups are fixed for the session, like the dataset list. They come from the restored bookmark, where
-  # `mod_subgroup_server()` stores them
   subgroups <- if (enable_subgroup) bmk_values[[ns(shiny::NS(ID$SUBGROUP, ID_SG$BOOKMARKED_SUBGROUPS))]]
   subgroups <- subgroups %||% list()
 
@@ -105,7 +119,6 @@ app_server_ <- function(input, output, session, opts) {
     )
     ..t$add_period("apply_subgroups", FALSE)
 
-    # Incorrect subgroups are left out with a warning, e.g. defined on a variable this dataset list lacks
     for (error in res_apply_subgroups[["error_list"]]$get_messages()) {
       shiny::showNotification(error, type = "warning")
     }
@@ -114,7 +127,6 @@ app_server_ <- function(input, output, session, opts) {
   }
 
   if (enable_subgroup) {
-    # Takes the dataset list without subgroups, subgroups are defined on the data as loaded
     subgroup_server <- mod_subgroup_server(
       ID$SUBGROUP,
       selected_dataset_list,
