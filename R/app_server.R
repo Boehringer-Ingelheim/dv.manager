@@ -63,7 +63,7 @@ app_server_ <- function(input, output, session, opts) {
 
   ######################################
 
-  dataset_list <- local({
+  selected_dataset_list <- local({
     ..t$add_period("selected_dataset_list", TRUE)
     on.exit(..t$add_period("selected_dataset_list", FALSE))
 
@@ -79,8 +79,6 @@ app_server_ <- function(input, output, session, opts) {
       dataset_list <- list()
     }
 
-    # TODO: Add subgroups
-
     if (is.function(dataset_list)) {
       dataset_list <- dataset_list()
     }
@@ -89,6 +87,52 @@ app_server_ <- function(input, output, session, opts) {
     attr(dataset_list, "dataset_list_name") <- dataset_list_name
     dataset_list
   })
+
+  # Subgroups are fixed for the session, like the dataset list. They come from the restored bookmark, where
+  # `mod_subgroup_server()` stores them
+  subgroups <- if (enable_subgroup) bmk_values[[ns(shiny::NS(ID$SUBGROUP, ID_SG$BOOKMARKED_SUBGROUPS))]]
+  subgroups <- subgroups %||% list()
+
+  dataset_list <- selected_dataset_list
+  incorrect_subgroups <- character(0)
+  if (length(subgroups) > 0) {
+    ..t$add_period("apply_subgroups", TRUE)
+    res_apply_subgroups <- dv.manager::apply_subgroups(
+      selected_dataset_list,
+      subject_filter_dataset_name,
+      filter_key_var,
+      subgroups
+    )
+    ..t$add_period("apply_subgroups", FALSE)
+
+    # Incorrect subgroups are left out with a warning, e.g. defined on a variable this dataset list lacks
+    for (error in res_apply_subgroups[["error_list"]]$get_messages()) {
+      shiny::showNotification(error, type = "warning")
+    }
+    dataset_list <- res_apply_subgroups[["result"]][["dataset_list"]]
+    incorrect_subgroups <- res_apply_subgroups[["result"]][["incorrect_subgroups"]]
+  }
+
+  if (enable_subgroup) {
+    # Takes the dataset list without subgroups, subgroups are defined on the data as loaded
+    subgroup_server <- mod_subgroup_server(
+      ID$SUBGROUP,
+      selected_dataset_list,
+      subgroups,
+      incorrect_subgroups,
+      subject_filter_dataset_name,
+      filter_key_var
+    )
+  }
+
+  # Bookmarks the app and shows `modal(url)` to open the bookmark here or in a new tab
+  offer_bookmark <- function(modal) {
+    # onBookmarked() errors in modules, it lives in the root session.
+    # Registered and unregistered so when using the regular bookmark button the behavior is the same
+    unregister <- onBookmarked(function(url) shiny::showModal(modal(url)))
+    on.exit(unregister())
+    session[["doBookmark"]]()
+  }
 
   if (!is.null(startup_msg)) {
     shiny::showModal(startup_msg)
@@ -263,7 +307,7 @@ app_server_ <- function(input, output, session, opts) {
   if (length(dataset_lists) > 0) {
     # Dataset list is fixed for the session
     # Selecting another one bookmarks the app with the new selection
-    # And opens it in a new tab
+    # And opens it here or in a new tab
     shiny::observeEvent(
       input[[ID$DATASET_LIST_SELECTOR]],
       {
@@ -271,13 +315,9 @@ app_server_ <- function(input, output, session, opts) {
         requested_dataset_list_name <- input[[ID$DATASET_LIST_SELECTOR]]
         shiny::req(!identical(requested_dataset_list_name, loaded_dataset_list_name))
 
-        # onBookmarked() errors in modules, it lives in the root session.
-        # Registered and unregistered so when using the regular bookmark butto the behavior is the same
-        unregister <- onBookmarked(function(url) {
-          shiny::showModal(dataset_list_new_tab_modal(input[[ID$DATASET_LIST_SELECTOR]], loaded_dataset_list_name, url))
+        offer_bookmark(function(url) {
+          dataset_list_bookmark_modal(requested_dataset_list_name, loaded_dataset_list_name, url)
         })
-        session[["doBookmark"]]()
-        unregister()
 
         # Bookmark holds the selection so we return it back to the previous dataset
         shiny::updateSelectInput(session, ID$DATASET_LIST_SELECTOR, selected = loaded_dataset_list_name)
@@ -293,6 +333,25 @@ app_server_ <- function(input, output, session, opts) {
     })
   } else {
     session[["sendCustomMessage"]]("dv_manager_hide_overlay", list())
+  }
+
+  if (enable_subgroup) {
+    # Subgroups are fixed for the session
+    # Applying the edited subgroups bookmarks the app with them
+    # And opens it here or in a new tab
+    shiny::observeEvent(
+      subgroup_server[["subgroups"]](),
+      {
+        status <- get_subgroup_status(subgroup_server[["subgroups"]](), subgroups)
+        shiny::req(any(status != STATUS_SG$APPLIED))
+
+        offer_bookmark(function(url) subgroup_bookmark_modal(status, url))
+
+        # Bookmark holds the requested subgroups so we return them back to the ones applied in this tab
+        subgroup_server[["subgroups"]](subgroups)
+      },
+      ignoreInit = TRUE
+    )
   }
 
   # Dataset name and date
@@ -629,33 +688,102 @@ app_server_test <- function(opts) {
   f
 }
 
-#' Modal offering a dataset list bookmark in a new tab
+#' Modal offering a dataset list bookmark
 #'
 #' @param requested_dataset_list_name `[character(1)]` dataset list restored by `url`
 #' @param loaded_dataset_list_name `[character(1)]` dataset list kept by the current tab
 #' @param url `[character(1)]` bookmark URL
 #' @return `[shiny.tag]` modal dialog
-#' @details The tab opens from the button's click handler, a `window.open()` from a server message is not a user
-#' gesture and popup blockers stop it. A `<button>` and not an `<a>` because Bootstrap 5 cancels the navigation of an
-#' `<a data-bs-dismiss>`.
 #' @keywords internal
-dataset_list_new_tab_modal <- function(requested_dataset_list_name, loaded_dataset_list_name, url) {
-  # .noWS keeps the punctuation next to the name, "on a." and not "on a ."
-  name <- function(x) shiny::tags[["strong"]](x, .noWS = "outside")
+dataset_list_bookmark_modal <- function(requested_dataset_list_name, loaded_dataset_list_name, url) {
+  pill <- function(x, class) shiny::tags[["span"]](class = paste("badge rounded-pill", class), x)
+
+  bookmark_modal(
+    title = "Switch dataset list?",
+    shiny::div(
+      class = "d-flex flex-wrap align-items-center gap-1",
+      shiny::tags[["span"]](class = "me-1", "Dataset list:"),
+      pill(loaded_dataset_list_name, "text-bg-light border"),
+      shiny::icon("arrow-right"),
+      shiny::tags[["span"]](class = "visually-hidden", "to"),
+      pill(requested_dataset_list_name, "text-bg-primary")
+    ),
+    url = url,
+    action = "Switch"
+  )
+}
+
+#' Modal offering a subgroup bookmark
+#'
+#' @param status `[character(n)]` subgroup status of `url` against the current tab, from `get_subgroup_status()`
+#' @param url `[character(1)]` bookmark URL
+#' @return `[shiny.tag]` modal dialog
+#' @keywords internal
+subgroup_bookmark_modal <- function(status, url) {
+  changes <- status[status != STATUS_SG$APPLIED]
+  changes <- changes[order(match(changes, c(STATUS_SG$ADDED, STATUS_SG$CHANGED, STATUS_SG$REMOVED)))]
+
+  bookmark_modal(
+    title = "Apply subgroup changes?",
+    shiny::div(
+      class = "d-flex flex-wrap align-items-center gap-1",
+      shiny::tags[["span"]](class = "me-1", "Changes:"),
+      lapply(names(changes), function(nm) subgroup_pill(nm, changes[[nm]]))
+    ),
+    url = url,
+    action = "Apply changes"
+  )
+}
+
+#' Modal offering to open a bookmark here or in a new tab
+#'
+#' @param title `[character(1)]` modal title, a question naming the action
+#' @param ... `[shiny.tag]` modal body
+#' @param url `[character(1)]` bookmark URL
+#' @param action `[character(1)]` label of the button that opens `url` here, the verb of `title`
+#' @return `[shiny.tag]` modal dialog
+#' @details A split button: the label opens `url` in this tab, the icon on its right in a new tab. The bookmark opens
+#' from the click handlers, a `window.open()` from a server message is not a user gesture and popup blockers stop it.
+#' `<button>`s and not `<a>`s because Bootstrap 5 cancels the navigation of an `<a data-bs-dismiss>`.
+#' @keywords internal
+bookmark_modal <- function(title, ..., url, action) {
+  open_button <- function(onclick, title, ...) {
+    shiny::tags[["button"]](
+      type = "button",
+      `data-bs-dismiss` = "modal",
+      `data-url` = url,
+      onclick = onclick,
+      title = title,
+      ...
+    )
+  }
+
+  new_tab_title <- sprintf("%s in a new tab, this tab stays as it is", action)
 
   shiny::modalDialog(
-    title = sprintf("Open \"%s\" in a new tab?", requested_dataset_list_name),
-    shiny::p(class = "mb-0", "This tab stays on ", name(loaded_dataset_list_name), "."),
+    title = title,
+    ...,
     footer = shiny::tagList(
-      shiny::modalButton("Stay here"),
-      shiny::tags[["button"]](
-        type = "button",
-        class = "btn btn-primary",
-        `data-bs-dismiss` = "modal",
-        `data-url` = url,
-        onclick = "window.open(this.dataset.url, '_blank');",
-        "Open in new tab",
-        shiny::icon("arrow-up-right-from-square", class = "ms-1")
+      shiny::modalButton("Cancel"),
+      shiny::div(
+        class = "btn-group",
+        role = "group",
+        `aria-label` = action,
+        open_button(
+          "window.location.assign(this.dataset.url);",
+          sprintf("%s here, this tab reloads", action),
+          class = "btn btn-primary",
+          action
+        ),
+        open_button(
+          "window.open(this.dataset.url, '_blank');",
+          new_tab_title,
+          class = "btn btn-primary px-2",
+          # Divides the two parts, both are the same color
+          style = "border-left-color: rgba(255, 255, 255, 0.5);",
+          `aria-label` = new_tab_title,
+          shiny::icon("arrow-up-right-from-square")
+        )
       )
     ),
     easyClose = TRUE
