@@ -1,7 +1,6 @@
 #### PREFACE STARTS
 
 # @order 1 First block read so it can group all the other docs required just because of ODG
-# For convenience it also imports `..` function from {shinymeta}
 #
 # For convenience it also imports `opt_chunk` function from {knitr}. Otherwise the checker complains that the package
 # is never used because it is only used inside the templates.
@@ -17,8 +16,6 @@
 #'   dataset_list_filter =, ...)`, as produced by the `unfiltered_dataset_list_with_filter_info` reactive.
 #' @name odg_exported_functions
 #'
-#' @importFrom shinymeta ..
-#'
 #' @importFrom knitr opts_chunk
 #'
 #' @keywords internal
@@ -27,16 +24,16 @@ NULL
 
 #### PREFACE ENDS
 
-#' Render an ODG Rmd to a zip file
+#' Render an ODG Rmd to a PDF in a zip file
 #'
 #' Runs in a fresh `callr::r()` subprocess (or can be called directly, e.g. in
 #' tests) — everything needed must arrive as an argument, nothing carries over
 #' from the caller's session.
 #'
-#' @param rmarkdown The full .Rmd document content, as a single string.
+#' @param rmarkdown The full .Rmd document content, as a single string. Must render to a PDF.
 #' @param header The `header.tex` content, as a single string.
-#' @param pdf_attach_function `function(pdf, attachment)` used to attach files
-#'   to a rendered PDF. Injected so it can be tested independently.
+#' @param pdf_attach_function `function(pdf, attachment)` used to attach the Rmd and the session info
+#'   to the rendered PDF. Injected so it can be tested independently.
 #' @param absolute_zip_path Absolute path the resulting zip file is written to. The zip is written from inside the
 #'   temporary render directory, deleted on exit, where a relative path would resolve.
 #' @param document_name Base name of the .Rmd and of its rendered output, as returned by `sanitize_odg_file_name()`.
@@ -106,12 +103,10 @@ render_odg_document <- function(
         quiet = quiet,
         envir = new.env(parent = globalenv())
       )
-      if (endsWith(output_file, "pdf")) {
-        writeLines(utils::capture.output(sessioninfo::session_info()), session_info_file)
-        pdf_attach_function(output_file, rmd_file)
-        pdf_attach_function(output_file, session_info_file)
-        unlink(session_info_file)
-      }
+      writeLines(utils::capture.output(sessioninfo::session_info()), session_info_file)
+      pdf_attach_function(output_file, rmd_file)
+      pdf_attach_function(output_file, session_info_file)
+      unlink(session_info_file)
     },
     error = function(e) {
       error_msg <<- e$message
@@ -164,31 +159,29 @@ pdf_attach <- function(pdf, attachment) {
 ODG <- local({
   # See "Chunk labels" in vignette("odg")
   reserved_namespace <- "odg"
-  chunk_label <- function(name) paste0(reserved_namespace, "-", name)
+  odg_ns <- function(name) paste0(reserved_namespace, "-", name)
+  # R names cannot hold the `-` of `odg_ns()`
+  odg_var <- function(name) paste0(reserved_namespace, "_", name)
 
   ODG <- poc(
     ID = poc(
       ODG_CODE = "odg_code",
       ODG_CODE_MENU = "odg_code_menu",
       ODG_MENU_SELECTION = "odg_menu_selection",
-      OUTPUT_FORMAT = "output_format",
       FILE_NAME = "odg_file_name"
     ),
     ATTR = "odg_element_type",
     ELEMENT_KIND = poc(
       ERROR = "error",
-      TABLE = "table",
-      CHUNK = "chunk",
-      DEFAULT = "default"
+      CHUNK = "chunk"
     ),
+    # The document is a PDF, modules give its chunk as `codegen[[ODG$OUTPUT_FORMAT$PDF]]`
     OUTPUT_FORMAT = poc(
-      HTML = "html",
       PDF = "pdf"
     ),
     MSG = poc(
       ODG_BUTTON = "Generate Output Documentation",
       OUTPUTS_CARD = "Outputs",
-      FORMAT_CARD = "Format",
       FILE_NAME_CARD = "File name",
       NOTHING_TO_GENERATE = "No outputs available",
       RENDER_FAILED = paste(
@@ -203,33 +196,32 @@ ODG <- local({
       ODG_ALL = "all"
     ),
     HASH_ALGO = "xxhash64",
-    # Variables the document defines, named by the metareactives' `varname`. Names ending in `_` are private: used
-    # by app_server_ only, the others are exposed to modules through `afmm[["odg"]][["id"]]`
+    # Variables the document defines, templates refer to them as `{{<NAME>_VAR}}`. Names ending in `_` are private,
+    # defined inside a `local()` or used by dv.manager's own sections only. Modules get the others through the
+    # `afmm[["odg"]][["id"]]` of `app_server_()`
     VARNAME = poc(
-      SELECTED_DATASET_LIST = "selected_dataset_list",
-      UNFILTERED_DATASET_LIST_ = "unfiltered_dataset_list_",
-      UNFILTERED_DATASET_LIST = "unfiltered_dataset_list",
-      FILTERED_DATASET_LIST = "filtered_dataset_list",
-      UNFILTERED_INFO_DATASET_LIST_ = "unfiltered_dataset_list_with_filter_info_",
-      UNFILTERED_INFO_DATASET_LIST = "unfiltered_dataset_list_with_filter_info",
-      DATASET_FILTER_ = "dataset_filter_",
-      DATE_RANGE_ = "date_range",
-      FILTER_TXT_TREE_ = "filter_odg",
-      CAT_FILTER_TXT_ = "cat_filter_txt",
-      CAT_FILTER_REFERENCE_LIST_TXT_ = "cat_filter_reference_list_txt"
+      FILTER_KEY = odg_var("filter_key"),
+      DATASET_LIST_NAME_ = odg_var("dataset_list_name"),
+      DATASET_LIST_FN_ = odg_var("dataset_list_fn"),
+      DATASET_LIST = odg_var("dataset_list"),
+      FILTER_JSON = odg_var("filter_json"),
+      FILTER_INFO = odg_var("filter_info"),
+      UNFILTERED_INFO_DATASET_LIST = odg_var("unfiltered_dataset_list_with_filter_info"),
+      FILTERED_DATASET_LIST = odg_var("filtered_dataset_list"),
+      FILTER_TXT_TREE_ = odg_var("filter_odg")
     ),
     RESERVED_NAMESPACE = reserved_namespace,
     # Templates refer to them as `{{<NAME>}}`
     CHUNK_LABEL = poc(
-      SETUP = chunk_label("setup"),
-      CONDITION_CATCHER = chunk_label("condition_catcher"),
-      DATA_SOURCE = chunk_label("data_source"),
-      DYNAMIC_DATA_HASH = chunk_label("dynamic_data_hash"),
-      DATA_MODIFICATION_DATES = chunk_label("data_modification_dates"),
-      FILTER_TXT = chunk_label("filter_odg_txt"),
-      FILTER_REFERENCE_LIST = chunk_label("filter_odg_reference_list"),
-      SESSION_INFO = chunk_label("session_info"),
-      WARNINGS_SUMMARY = chunk_label("warnings_summary")
+      SETUP = odg_ns("setup"),
+      CONDITION_CATCHER = odg_ns("condition_catcher"),
+      DATA_SOURCE = odg_ns("data_source"),
+      DYNAMIC_DATA_HASH = odg_ns("dynamic_data_hash"),
+      DATA_MODIFICATION_DATES = odg_ns("data_modification_dates"),
+      FILTER_TXT = odg_ns("filter_odg_txt"),
+      FILTER_REFERENCE_LIST = odg_ns("filter_odg_reference_list"),
+      SESSION_INFO = odg_ns("session_info"),
+      WARNINGS_SUMMARY = odg_ns("warnings_summary")
     ),
     FILE_NAME = poc(
       DEFAULT = "odg",
@@ -245,9 +237,7 @@ ODG <- local({
 
   ODG[["TEMPLATES"]] <- list()
 
-  ODG[["TEMPLATES"]][["HEADER"]] <- local({
-    templates <- character(0)
-    templates[[ODG$OUTPUT_FORMAT$PDF]] <- r"--(
+  ODG[["TEMPLATES"]][["HEADER"]] <- r"--(
 ---
 title: "Output Documentation"
 date: "`r format(Sys.Date(), '%B %d, %Y')`"
@@ -312,58 +302,7 @@ knitr::knit_hooks$set(
 
 )--"
 
-    templates[[ODG$OUTPUT_FORMAT$HTML]] <- r"--(
----
-title: "Output Documentation"
-date: "`r format(Sys.Date(), '%B %d, %Y')`"
-output:
-  html_document:
-    code_folding: "hide"
-    code_download: true
-    toc: true
-    toc_float: true
-    toc_depth: 3
-    number_sections: false
-    df_print: paged
-    self_contained: true
----
-
-```{r {{SETUP}}, include = FALSE}
-knitr::opts_chunk$set(
-  out.width = "100%",
-  tidy = TRUE
-)
-```
-
-```{css, echo=FALSE}
-body::before {
-  content: "UNVALIDATED CONTENT";
-  position: fixed;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%) rotate(-45deg);
-  font-size: 8rem;
-  font-weight: 700;
-  color: rgba(0, 0, 0, 0.08);
-  white-space: nowrap;
-  pointer-events: none;   /* clicks/selection pass through */
-  z-index: 9999;
-  user-select: none;
-}
-
-@media print {
-  body::before { position: fixed; }  /* most browsers repeat fixed bg per page */
-}
-```
-
-)--"
-
-    templates
-  })
-
-  ODG[["TEMPLATES"]][["SESSION_INFO"]] <- local({
-    templates <- character(0)
-    templates[[ODG$OUTPUT_FORMAT$PDF]] <- r"--(
+  ODG[["TEMPLATES"]][["SESSION_INFO"]] <- r"--(
 
 ```{r {{SESSION_INFO}}, results = 'asis'}
   session_lines <- utils::capture.output(sessioninfo::session_info())
@@ -390,21 +329,15 @@ body::before {
 
 )--"
 
-    templates[[ODG$OUTPUT_FORMAT$HTML]] <- r"--(
-# Session Info
+  # Currently code is attached to the PDF file
+  #   r"--(
+  # # Annex: Code
 
-```{r {{SESSION_INFO}}}
-  sessioninfo::session_info()
-```
+  # ```{r odg-show-code, ref.label = setdiff(knitr::all_labels(), c("odg-setup", "odg-show-code")), echo=TRUE, eval=FALSE} # nolint
+  # ```
+  # )--"
 
-)--"
-
-    templates
-  })
-
-  ODG[["TEMPLATES"]][["FOOTER"]] <- local({
-    templates <- character(0)
-    templates[[ODG$OUTPUT_FORMAT$PDF]] <- r"--(
+  ODG[["TEMPLATES"]][["FOOTER"]] <- r"--(
 ```{r {{WARNINGS_SUMMARY}}, echo=FALSE, results='asis'}
 n <- nrow(.condition_log)
 color <- if (n == 0) "black" else "red"
@@ -426,25 +359,12 @@ if (n == 0) {
 ```
 )--"
 
-    # Currently code is attached to the PDF file
-    #   r"--(
-    # # Annex: Code
-
-    # ```{r odg-show-code, ref.label = setdiff(knitr::all_labels(), c("odg-setup", "odg-show-code")), echo=TRUE, eval=FALSE} # nolint
-    # ```
-    # )--"
-
-    templates[[ODG$OUTPUT_FORMAT$HTML]] <- ""
-
-    templates
-  })
-
   # The templates are raw strings, so they refer to the chunk labels as `{{<NAME>}}` placeholders
-  ODG[["TEMPLATES"]] <- lapply(ODG[["TEMPLATES"]], function(templates) {
+  ODG[["TEMPLATES"]] <- lapply(ODG[["TEMPLATES"]], function(template) {
     for (name in names(ODG$CHUNK_LABEL)) {
-      templates <- gsub(paste0("{{", name, "}}"), ODG$CHUNK_LABEL[[name]], templates, fixed = TRUE)
+      template <- gsub(paste0("{{", name, "}}"), ODG$CHUNK_LABEL[[name]], template, fixed = TRUE)
     }
-    templates
+    template
   })
 
   ODG
@@ -459,7 +379,7 @@ sanitize_odg_file_name <- function(x) {
     x <- ""
   }
   x <- trimws(x)
-  x <- sub("\\.(zip|pdf|rmd|html|tex)$", "", x, ignore.case = TRUE)
+  x <- sub("\\.(zip|pdf|rmd|tex)$", "", x, ignore.case = TRUE)
   x <- gsub("[^A-Za-z0-9_-]+", "_", x, perl = TRUE)
   x <- sub("^-", "_", x)
   x <- substr(x, 1L, ODG$FILE_NAME$MAX_CHARS)
@@ -482,79 +402,35 @@ paste_with_blank_lines <- function(...) {
   paste(c(...), collapse = "\n\n")
 }
 
-#' Formatters mapping (output format, element kind) to a chunk of Rmd markup
+#' Formatters mapping an element kind, and the section header, to Rmd markup
 #'
-#' `ODG_ELEMENT_FORMATTERS[[output_format]][[kind]]` is a `function(x)`
+#' `ODG_ELEMENT_FORMATTERS[[kind]]` is a `function(x)`
 #' taking a processed ODG element and returning markup. A `safe_list`
 #' rather than a `poc()` since its entries are behavior (formatter functions),
 #' not named constants — but the same fail-loudly-on-a-typo motivation applies
-#' to `[[output_format]][[kind]]` lookups.
+#' to `[[kind]]` lookups.
 #'
 #' Headers end in a blank line: `"chunk"` elements append their content to them directly.
 #' @keywords internal
 #' @noRd
 ODG_ELEMENT_FORMATTERS <- local({
   res <- safe_list()
-  res[[ODG$OUTPUT_FORMAT$PDF]] <- safe_list()
-  res[[ODG$OUTPUT_FORMAT$PDF]][["header"]] <- function(x) {
+  res[["header"]] <- function(x) {
     paste_with_blank_lines(
       if (x[["is_first_module_element"]]) paste0("\\section{", escape_latex(x[["module_name"]]), "}"),
       paste0("\\subsection{", escape_latex(x[["label"]]), "}"),
       ""
     )
   }
-  res[[ODG$OUTPUT_FORMAT$PDF]][[ODG$ELEMENT_KIND$ERROR]] <- function(x) {
+  res[[ODG$ELEMENT_KIND$ERROR]] <- function(x) {
     paste_with_blank_lines(
-      res[[ODG$OUTPUT_FORMAT$PDF]][["header"]](x),
+      res[["header"]](x),
       paste0("```{=latex}\n\\alertwarning{", escape_latex(x[["code"]]), "}\n```")
     )
   }
-  res[[ODG$OUTPUT_FORMAT$PDF]][[ODG$ELEMENT_KIND$TABLE]] <- function(x) {
-    paste_with_blank_lines(
-      paste0("\\beginwidepage{", utils_latex_tables$USE_TABLE_ESTIMATION_WIDTH, "}"),
-      "\\begingroup",
-      "\\wptabfont",
-      res[[ODG$OUTPUT_FORMAT$PDF]][[ODG$ELEMENT_KIND$DEFAULT]](x),
-      "\\endgroup",
-      "\\stopwidepage"
-    )
-  }
   # Chunks already hold their header, see `preprocess_odg_elements()`
-  res[[ODG$OUTPUT_FORMAT$PDF]][[ODG$ELEMENT_KIND$CHUNK]] <- function(x) {
+  res[[ODG$ELEMENT_KIND$CHUNK]] <- function(x) {
     x[["code"]]
-  }
-  res[[ODG$OUTPUT_FORMAT$PDF]][[ODG$ELEMENT_KIND$DEFAULT]] <- function(x) {
-    paste_with_blank_lines(
-      res[[ODG$OUTPUT_FORMAT$PDF]][["header"]](x),
-      paste0("```{r ", x[["chunk_label"]], "}\n", x[["code"]], "\n```")
-    )
-  }
-
-  res[[ODG$OUTPUT_FORMAT$HTML]] <- safe_list()
-  res[[ODG$OUTPUT_FORMAT$HTML]][["header"]] <- function(x) {
-    paste_with_blank_lines(
-      if (x[["is_first_module_element"]]) paste0("# ", x[["module_name"]]),
-      paste0("## ", x[["label"]]),
-      ""
-    )
-  }
-  res[[ODG$OUTPUT_FORMAT$HTML]][[ODG$ELEMENT_KIND$ERROR]] <- function(x) {
-    paste_with_blank_lines(
-      res[[ODG$OUTPUT_FORMAT$HTML]][["header"]](x),
-      paste0("<div class = \"alert alert-warning\" role = \"alert\">", x[["code"]], "</div>")
-    )
-  }
-  res[[ODG$OUTPUT_FORMAT$HTML]][[ODG$ELEMENT_KIND$TABLE]] <- function(x) {
-    res[[ODG$OUTPUT_FORMAT$HTML]][[ODG$ELEMENT_KIND$DEFAULT]](x)
-  }
-  res[[ODG$OUTPUT_FORMAT$HTML]][[ODG$ELEMENT_KIND$CHUNK]] <- function(x) {
-    x[["code"]]
-  }
-  res[[ODG$OUTPUT_FORMAT$HTML]][[ODG$ELEMENT_KIND$DEFAULT]] <- function(x) {
-    paste_with_blank_lines(
-      res[[ODG$OUTPUT_FORMAT$HTML]][["header"]](x),
-      paste0("```{r ", x[["chunk_label"]], "}\n", x[["code"]], "\n```")
-    )
   }
   res
 })
@@ -564,26 +440,24 @@ ODG_ELEMENT_FORMATTERS <- local({
 #' @param selected_odg_elements List of preprocessed ODG elements (each with
 #'   `kind`, `id`, `chunk_label`, `code`, `label`, `module_name`,
 #'   `is_first_module_element`), in the order they should appear.
-#' @param output_format One of `ODG$OUTPUT_FORMAT` (`"html"`/`"pdf"`).
-#' @param data_code Rmd code chunk describing how the source data was loaded.
+#' @param data_code R code of the data source chunk, as returned by `build_odg_data_code()`.
 #' @param sections Named list with `date`, `hardcoded_hash`, `dynamic_hash`,
 #'   `filter_txt`, `filter_reference` markdown sections.
-#' @param templates Named list with `header`, `session_info`, `footer`
-#'   templates, already resolved for `output_format`.
+#' @param templates Named list with `header`, `session_info`, `footer` templates.
 #' @return The full .Rmd document, as a single string.
 #' @keywords internal
 #' @noRd
-build_odg_rmd <- function(selected_odg_elements, output_format, data_code, filtered_data_code, sections, templates) {
+build_odg_rmd <- function(selected_odg_elements, data_code, sections, templates) {
   formatted_elements <- character(length(selected_odg_elements))
   for (idx in seq_along(selected_odg_elements)) {
     curr_el <- selected_odg_elements[[idx]]
     log_inform(paste0("Processing idx: ", idx))
-    formatted_elements[[idx]] <- ODG_ELEMENT_FORMATTERS[[output_format]][[curr_el[["kind"]]]](curr_el)
+    formatted_elements[[idx]] <- ODG_ELEMENT_FORMATTERS[[curr_el[["kind"]]]](curr_el)
   }
 
   paste_with_blank_lines(
     templates[["header"]],
-    paste0("```{r ", ODG$CHUNK_LABEL$DATA_SOURCE, "}\n", data_code, "\n", filtered_data_code, "\n```"),
+    paste0("```{r ", ODG$CHUNK_LABEL$DATA_SOURCE, "}\n", data_code, "\n```"),
     "\\pagestyle{headings}",
     formatted_elements,
     "\\pagestyle{plain}",
@@ -630,67 +504,207 @@ build_hardcoded_hash_section <- function(dataset_hashes) {
   paste_with_blank_lines(section, note)
 }
 
+#' Fill `{{KEY}}` placeholders in one pass
+#'
+#' Inserted values are not rescanned, so a value holding a placeholder is kept verbatim. Placeholders not named in
+#' `values` are left untouched.
+#'
+#' @param template `[character(1)]` Text with `{{KEY}}` placeholders.
+#' @param values `[list]` `character(1)` replacements, named by `KEY`.
+#' @return `[character(1)]` Filled template.
+#' @keywords internal
+#' @noRd
+fill_template <- function(template, values) {
+  pattern <- sprintf("\\{\\{(%s)\\}\\}", paste(names(values), collapse = "|"))
+  matches <- gregexpr(pattern, template)
+  regmatches(template, matches) <- lapply(regmatches(template, matches), function(placeholders) {
+    keys <- substr(placeholders, 3, nchar(placeholders) - 2)
+    vapply(values[keys], identity, character(1), USE.NAMES = FALSE)
+  })
+  template
+}
+
+#' @describeIn odg_exported_functions Apply the subgroups of the app to the dataset list of the ODG document, with
+#'   `apply_subgroups()`. Stops unless the subgroups the app could not apply are the only ones that fail. Returns the
+#'   dataset list with the subgroups.
+#' @param incorrect_subgroups `[character(n)]` Subgroups the app could not apply.
+#' @export
+odg_apply_subgroups <- function(
+  dataset_list,
+  subject_filter_dataset_name,
+  filter_key_var,
+  subgroups,
+  incorrect_subgroups
+) {
+  res_apply_subgroups <- apply_subgroups(dataset_list, subject_filter_dataset_name, filter_key_var, subgroups)
+  # The app leaves out the subgroups it cannot apply, with a warning. The document reloads the data with `load_fn`,
+  # which may return different data than the app holds, so other subgroups may fail
+  incorrect_in_document <- res_apply_subgroups[["result"]][["incorrect_subgroups"]]
+  if (!setequal(incorrect_in_document, incorrect_subgroups)) {
+    stop(paste(
+      "The subgroups cannot be applied as in the app to the data loaded for this document,",
+      "it may differ from the data in the app.",
+      sprintf(
+        "Subgroups not applied in the app: [%s], in this document: [%s].",
+        toString(incorrect_subgroups),
+        toString(incorrect_in_document)
+      ),
+      paste(res_apply_subgroups[["error_list"]]$get_messages(), collapse = "; ")
+    ))
+  }
+  res_apply_subgroups[["result"]][["dataset_list"]]
+}
+
+#' @describeIn odg_exported_functions The `unfiltered_dataset_list_with_filter_info` of the ODG document, as the
+#'   reactive of the same name computes it in the app. Stops if the filter has errors. Returns that reactive's list.
+#' @export
+odg_unfiltered_dataset_list_with_filter_info <- function(unfiltered_dataset_list, filter_info) {
+  # The app does not generate the document while its filter has errors. The document reloads the data with `load_fn`,
+  # which may return different data than the app holds, e.g. without a filtered variable
+  if (filter_info[["error_list"]]$any()) {
+    stop(paste(
+      "The filter cannot be applied to the data loaded for this document,",
+      "it may differ from the data in the app:",
+      paste(filter_info[["error_list"]]$get_messages(), collapse = "; ")
+    ))
+  }
+  new_unfiltered_dataset_list_with_filter_info(
+    unfiltered_dataset_list,
+    filter_info[["result"]][["filter_info"]]
+  )
+}
+
+#' R code of the data source chunk, rebuilding the dataset lists of the app in the document
+#'
+#' Values from the app are written as R literals, see "Precision of the values written into the document" in
+#' `vignette("odg")`.
+#'
+#' @param load_fn `[function()]` `load_fn` of the dataset list. Written without its environment.
+#' @param dataset_list_name `[character(1)]`
+#' @param subject_filter_dataset_name `[character(1)]`
+#' @param filter_key_var `[character(1)]`
+#' @param subgroups `[list]` Subgroups of the session, as passed to `apply_subgroups()`.
+#' @param incorrect_subgroups `[character(n)]` Subgroups the app could not apply.
+#' @param filter_json `[character(1)]` Filter state as the app received it.
+#' @return `[character(1)]` R code defining the dataset list variables of `ODG$VARNAME`.
+#' @keywords internal
+#' @noRd
+build_odg_data_code <- function(
+  load_fn,
+  dataset_list_name,
+  subject_filter_dataset_name,
+  filter_key_var,
+  subgroups,
+  incorrect_subgroups,
+  filter_json
+) {
+  template <- r"--(
+{{FILTER_KEY_VAR}} <- {{FILTER_KEY}}
+
+{{DATASET_LIST_VAR}} <- local({
+  {{DATASET_LIST_NAME_VAR}} <- {{DATASET_LIST_NAME}}
+  {{DATASET_LIST_FN_VAR}} <- {{DATASET_LIST_FN}}
+  {{DATASET_LIST_VAR}} <- dv.manager::prepare_dataset_list({{DATASET_LIST_FN_VAR}}(), {{DATASET_LIST_NAME_VAR}})
+
+  dv.manager::odg_apply_subgroups(
+    dataset_list = {{DATASET_LIST_VAR}},
+    subject_filter_dataset_name = {{SUBJECT_FILTER_DATASET_NAME}},
+    filter_key_var = {{FILTER_KEY_VAR}},
+    subgroups = {{SUBGROUPS}},
+    incorrect_subgroups = {{INCORRECT_SUBGROUPS}}
+  )
+})
+
+{{FILTER_JSON_VAR}} <- {{FILTER_JSON}}
+
+{{FILTER_INFO_VAR}} <- dv.manager::filter_info_from_json(
+  {{DATASET_LIST_VAR}},
+  {{FILTER_JSON_VAR}},
+  {{FILTER_KEY_VAR}}
+)
+
+{{UNFILTERED_INFO_DATASET_LIST_VAR}} <- dv.manager::odg_unfiltered_dataset_list_with_filter_info(
+  {{DATASET_LIST_VAR}},
+  {{FILTER_INFO_VAR}}
+)
+
+{{FILTERED_DATASET_LIST_VAR}} <- dv.manager::get_filtered_dataset_list(
+  {{DATASET_LIST_VAR}},
+  {{FILTER_INFO_VAR}}[["result"]][["filter_info"]]
+)
+)--"
+
+  code <- fill_template(
+    template,
+    list(
+      FILTER_KEY_VAR = ODG$VARNAME$FILTER_KEY,
+      DATASET_LIST_VAR = ODG$VARNAME$DATASET_LIST,
+      DATASET_LIST_NAME_VAR = ODG$VARNAME$DATASET_LIST_NAME_,
+      DATASET_LIST_FN_VAR = ODG$VARNAME$DATASET_LIST_FN_,
+      FILTER_JSON_VAR = ODG$VARNAME$FILTER_JSON,
+      FILTER_INFO_VAR = ODG$VARNAME$FILTER_INFO,
+      UNFILTERED_INFO_DATASET_LIST_VAR = ODG$VARNAME$UNFILTERED_INFO_DATASET_LIST,
+      FILTERED_DATASET_LIST_VAR = ODG$VARNAME$FILTERED_DATASET_LIST,
+      FILTER_KEY = deparse1(filter_key_var),
+      DATASET_LIST_NAME = deparse1(dataset_list_name),
+      DATASET_LIST_FN = paste(deparse(load_fn), collapse = "\n"),
+      SUBJECT_FILTER_DATASET_NAME = deparse1(subject_filter_dataset_name),
+      SUBGROUPS = deparse1(subgroups),
+      INCORRECT_SUBGROUPS = deparse1(incorrect_subgroups),
+      FILTER_JSON = deparse1(filter_json)
+    )
+  )
+  paste(format_odg_code(code), collapse = "\n")
+}
+
 #' Markdown section recomputing each dataset's hash at render time
 #'
-#' @param selected_dataset_list_mr Metareactive resolving to the dataset list.
 #' @param in_app_hashes Named character vector, `hash_dataset_list()` of the dataset list loaded in the app.
-#' @param output_format One of `ODG$OUTPUT_FORMAT` (`"html"`/`"pdf"`).
-#' @param get_code_in_context `function(x)` turning a metareactive call into the
-#'   R code reproducing it. Injected so it can be tested independently.
 #' @return The markdown section, as a single string.
 #' @keywords internal
 #' @noRd
-build_dynamic_hash_section <- function(selected_dataset_list_mr, in_app_hashes, output_format, get_code_in_context) {
-  checkmate::assert_choice(output_format, as.character(unclass(ODG$OUTPUT_FORMAT)))
+build_dynamic_hash_section <- function(in_app_hashes) {
   checkmate::assert_character(in_app_hashes, any.missing = FALSE, names = "unique")
 
-  alert_tags <- if (output_format == ODG$OUTPUT_FORMAT$PDF) {
-    c("\n\n```{=latex}\n\\begin{alertdanger}\n```", "\n\n```{=latex}\n\\end{alertdanger}\n```")
-  } else {
-    c("\n\n<div class=\"alert alert-danger\" role=\"alert\">", "\n\n</div>")
+  template <- r"--(## Dynamic Data hash:
+
+```{r {{DYNAMIC_DATA_HASH}}, echo = FALSE, results='asis'}
+local({
+  in_app_hash <- {{IN_APP_HASH}}
+  not_found <- "Dataset not found"
+  for (name in union(names({{DATASET_LIST_VAR}}), names(in_app_hash))) {
+    hash <- if (name %in% names({{DATASET_LIST_VAR}})) {
+      digest::digest({{DATASET_LIST_VAR}}[[name]], algo = {{HASH_ALGO}})
+    } else {
+      not_found
+    }
+    expected_hash <- if (name %in% names(in_app_hash)) in_app_hash[[name]] else not_found
+    line <- sprintf("\n\n **name**: `%s` **hash**: %s", name, hash)
+    if (!identical(hash, expected_hash)) {
+      line <- paste0(
+        "\n\n```{=latex}\n\\begin{alertdanger}\n```",
+        "\n\n **Hash mismatch**: the data used to generate this document is not the data loaded in the app.",
+        line,
+        sprintf(" **in-app hash**: %s", expected_hash),
+        "\n\n```{=latex}\n\\end{alertdanger}\n```"
+      )
+    }
+    cat(line)
   }
+})
+```
 
-  loop <- sm_mr(
-    {
-      in_app_hash <- ..(in_app_hashes)
-      not_found <- "Dataset not found"
-      for (name in union(names(..(selected_dataset_list_mr())), names(in_app_hash))) {
-        hash <- if (name %in% names(..(selected_dataset_list_mr()))) {
-          digest::digest(..(selected_dataset_list_mr())[[name]], algo = ..(ODG$HASH_ALGO))
-        } else {
-          not_found
-        }
-        expected_hash <- if (name %in% names(in_app_hash)) in_app_hash[[name]] else not_found
-        line <- sprintf("\n\n **name**: `%s` **hash**: %s", name, hash)
-        if (!identical(hash, expected_hash)) {
-          line <- paste0(
-            ..(alert_tags[[1]]),
-            "\n\n **Hash mismatch**: the data used to generate this document is not the data loaded in the app.",
-            line,
-            sprintf(" **in-app hash**: %s", expected_hash),
-            ..(alert_tags[[2]])
-          )
-        }
-        cat(line)
-      }
-    },
-    inline = TRUE
-  )
+These hashes are calculated while generating the output documentation and checked against those in the
+**Hardcoded Data hash** section. Any mismatch is highlighted.)--"
 
-  note <- paste(
-    "These hashes are calculated while generating the output documentation and checked against those in the",
-    "**Hardcoded Data hash** section. Any mismatch is highlighted."
-  )
-  paste_with_blank_lines(
-    "## Dynamic Data hash:",
-    paste0(
-      "```{r ",
-      ODG$CHUNK_LABEL$DYNAMIC_DATA_HASH,
-      ", echo = FALSE, results='asis'}\n",
-      get_code_in_context(loop()),
-      "\n```"
-    ),
-    note
+  fill_template(
+    template,
+    list(
+      DYNAMIC_DATA_HASH = ODG$CHUNK_LABEL$DYNAMIC_DATA_HASH,
+      DATASET_LIST_VAR = ODG$VARNAME$DATASET_LIST,
+      IN_APP_HASH = deparse1(in_app_hashes),
+      HASH_ALGO = deparse1(ODG$HASH_ALGO)
+    )
   )
 }
 
@@ -700,201 +714,161 @@ build_dynamic_hash_section <- function(selected_dataset_list_mr, in_app_hashes, 
 #' bare `NULL` would collapse the whole `sprintf()` to `character(0)`, dropping
 #' that dataset's line entirely, and `format(NULL)` prints `"NULL"`.
 #'
-#' @param selected_dataset_list_mr Metareactive resolving to the dataset list.
-#' @param date_range_mr Metareactive resolving to the dataset list date range.
-#' @param get_code_in_context `function(x)` turning a metareactive call into the
-#'   R code reproducing it. Injected so it can be tested independently.
 #' @return The markdown section, as a single string.
 #' @keywords internal
 #' @noRd
-build_date_section <- function(selected_dataset_list_mr, date_range_mr, get_code_in_context) {
-  loop <- sm_mr(
-    {
-      for (idx in seq_along(..(selected_dataset_list_mr()))) {
-        mtime <- attr(..(selected_dataset_list_mr())[[idx]], "meta")[["mtime"]]
-        mtime <- if (is.null(mtime)) "Time not available" else format(mtime)
-        cat(sprintf(
-          "\n\n **name**: `%s` **modification time**: %s",
-          names(..(selected_dataset_list_mr()))[[idx]],
-          mtime
-        ))
-      }
-    },
-    inline = TRUE
-  )
+build_date_section <- function() {
+  template <- r"--(
+## Data Modification Dates:
 
-  note <- "These dates are calculated while generating the output documentation."
-  paste_with_blank_lines(
-    "## Data Modification Dates:",
-    " **Date range**:",
-    paste0("`r ", get_code_in_context(date_range_mr()), "`"),
-    paste0(
-      "```{r ",
-      ODG$CHUNK_LABEL$DATA_MODIFICATION_DATES,
-      ", echo = FALSE, results='asis'}\n",
-      get_code_in_context(loop()),
-      "\n```"
-    ),
-    note
+ **Date range**:
+
+`r dv.manager::format_date_range(attr({{DATASET_LIST_VAR}}, "date_range"))`
+
+```{r {{DATA_MODIFICATION_DATES}}, echo = FALSE, results='asis'}
+local({
+  for (idx in seq_along({{DATASET_LIST_VAR}})) {
+    mtime <- attr({{DATASET_LIST_VAR}}[[idx]], "meta")[["mtime"]]
+    mtime <- if (is.null(mtime)) "Time not available" else format(mtime)
+    cat(sprintf(
+      "\n\n **name**: `%s` **modification time**: %s",
+      names({{DATASET_LIST_VAR}})[[idx]],
+      mtime
+    ))
+  }
+})
+```
+
+These dates are calculated while generating the output documentation.
+)--"
+
+  fill_template(
+    template,
+    list(
+      DATASET_LIST_VAR = ODG$VARNAME$DATASET_LIST,
+      DATA_MODIFICATION_DATES = ODG$CHUNK_LABEL$DATA_MODIFICATION_DATES
+    )
   )
 }
 
 #' Markdown section wrapping the filter description in a verbatim block
 #'
-#' @param filter_odg Metareactive returning `txt_tree_from_filter_info()`'s
-#'   `list(txt =, references =)`; only `txt` is used.
-#' @param output_format One of `ODG$OUTPUT_FORMAT` (`"html"`/`"pdf"`).
-#' @param get_code_in_context `function(x)` turning a metareactive call into the
-#'   R code reproducing it.
+#' Defines the `ODG$VARNAME$FILTER_TXT_TREE_` variable of the document, `txt_tree_from_filter_info()`'s
+#' `list(txt =, references =)`, which `build_filter_reference_section()` reads.
+#'
 #' @return The markdown section, as a single string.
 #' @keywords internal
 #' @noRd
-build_filter_txt_section <- function(filter_odg, output_format, get_code_in_context) {
-  checkmate::assert_choice(output_format, as.character(unclass(ODG$OUTPUT_FORMAT)))
-  section <- "## Filters:"
+build_filter_txt_section <- function() {
+  # Not in local block because the value is consumed later in the reference section
+  template <- r"--(## Filters:
 
-  cat_mr <- sm_mr(cat(..(filter_odg())[["txt"]]), inline = TRUE, varname = ODG$VARNAME$CAT_FILTER_TXT_)
+\begin{verbatim}
 
-  verbatim_tags <- if (output_format == ODG$OUTPUT_FORMAT$PDF) {
-    c("\\begin{verbatim}", "\\end{verbatim}")
-  } else if (output_format == ODG$OUTPUT_FORMAT$HTML) {
-    c("<pre>", "</pre>")
-  } else {
-    stop("Unknown format")
-  }
+```{r {{FILTER_TXT}}, echo = FALSE, results='asis'}
+{{FILTER_TXT_TREE_VAR}} <- dv.manager::txt_tree_from_filter_info(
+  {{DATASET_LIST_VAR}},
+  {{FILTER_INFO_VAR}}[["result"]][["filter_info"]],
+  {{FILTER_JSON_VAR}}
+)
+cat({{FILTER_TXT_TREE_VAR}}[["txt"]])
+```
 
-  note <- paste(
-    "An explicit call to the filter and parameters used can be found in the code",
-    "that accompanies this output documentation.",
-    "Range bounds marked",
-    ODG$MSG$ROUNDED_BOUND,
-    "are printed with 15 significant digits,",
-    "the filter applies their exact value. Check the code in the Rmd to see the exact value applied."
-  )
-  paste_with_blank_lines(
-    section,
-    verbatim_tags[[1]],
-    paste0("```{r ", ODG$CHUNK_LABEL$FILTER_TXT, ", echo = FALSE, results='asis'}"),
-    get_code_in_context(cat_mr()),
-    "```",
-    verbatim_tags[[2]],
-    note
+\end{verbatim}
+
+An explicit call to the filter and parameters used can be found in the code that accompanies this output
+documentation. Range bounds marked {{ROUNDED_BOUND}} are printed with 15 significant digits, the filter applies their
+exact value. Check the code in the Rmd to see the exact value applied.)--"
+
+  fill_template(
+    template,
+    list(
+      FILTER_TXT = ODG$CHUNK_LABEL$FILTER_TXT,
+      FILTER_TXT_TREE_VAR = ODG$VARNAME$FILTER_TXT_TREE_,
+      DATASET_LIST_VAR = ODG$VARNAME$DATASET_LIST,
+      FILTER_INFO_VAR = ODG$VARNAME$FILTER_INFO,
+      FILTER_JSON_VAR = ODG$VARNAME$FILTER_JSON,
+      ROUNDED_BOUND = ODG$MSG$ROUNDED_BOUND
+    )
   )
 }
 
 #' Markdown section printing the filter reference list
 #'
-#' @param filter_odg Metareactive returning `txt_tree_from_filter_info()`'s
-#'   `list(txt =, references =)`; only `references` is used.
-#' @param output_format One of `ODG$OUTPUT_FORMAT` (`"html"`/`"pdf"`).
-#' @param get_code_in_context `function(x)` turning a metareactive call into the
-#'   R code reproducing it.
+#' Reads the `ODG$VARNAME$FILTER_TXT_TREE_` variable `build_filter_txt_section()` defines.
+#'
 #' @return The markdown section, as a single string.
 #' @keywords internal
 #' @noRd
-build_filter_reference_section <- function(filter_odg, output_format, get_code_in_context) {
-  checkmate::assert_choice(output_format, as.character(unclass(ODG$OUTPUT_FORMAT)))
+build_filter_reference_section <- function() {
+  # The `{=latex}` block keeps pandoc from reading the printed references as markdown. Escaped values reach LaTeX
+  # untouched: they print exactly as selected and wrap like regular text
 
-  if (output_format == ODG$OUTPUT_FORMAT$PDF) {
-    # Escaped values reach LaTeX untouched: they print exactly as selected and wrap like regular text
-    cat_mr <- sm_mr(
-      {
-        references <- ..(filter_odg())[["references"]]
-        if (length(references) == 0) {
-          cat("No references found")
-        } else {
-          entries <- character(length(references))
-          for (idx in seq_along(references)) {
-            values <- paste0(
-              "\\texttt{\"",
-              gt::escape_latex(as.character(references[[idx]])),
-              "\"}",
-              collapse = " "
-            )
-            entries[[idx]] <- sprintf("\\textbf{Reference (%d):}\\\\\n%s", idx, values)
-          }
-          cat(sprintf("\\begin{flushleft}\n%s\n\\end{flushleft}", paste(entries, collapse = "\n\n")))
-        }
-      },
-      inline = TRUE,
-      varname = ODG$VARNAME$CAT_FILTER_REFERENCE_LIST_TXT_
-    )
-  } else if (output_format == ODG$OUTPUT_FORMAT$HTML) {
-    cat_mr <- sm_mr(
-      {
-        references <- ..(filter_odg())[["references"]]
-        if (length(references) == 0) {
-          cat("No references found")
-        } else {
-          cat(paste0(
-            paste0("Reference (", seq_along(references), "): \n"),
-            lapply(references, function(x) paste0("\"", x, "\"", collapse = "\t")),
-            "\n",
-            collapse = "\n"
-          ))
-        }
-      },
-      inline = TRUE,
-      varname = ODG$VARNAME$CAT_FILTER_REFERENCE_LIST_TXT_
-    )
+  template <- r"--(
+# Filter references:
+
+```{=latex}
+
+```{r {{FILTER_REFERENCE_LIST}}, echo = FALSE, results='asis'}
+local({
+  references <- {{FILTER_TXT_TREE_VAR}}[["references"]]
+  if (length(references) == 0) {
+    cat("No references found")
   } else {
-    stop("Unknown format")
+    entries <- character(length(references))
+    for (idx in seq_along(references)) {
+      values <- paste0(
+        "\\texttt{\"",
+        gt::escape_latex(as.character(references[[idx]])),
+        "\"}",
+        collapse = " "
+      )
+      entries[[idx]] <- sprintf("\\textbf{Reference (%d):}\\\\\n%s", idx, values)
+    }
+    cat(sprintf("\\begin{flushleft}\n%s\n\\end{flushleft}", paste(entries, collapse = "\n\n")))
   }
+})
+```
 
-  # Keep pandoc from reading the printed references as markdown
-  tags <- if (output_format == ODG$OUTPUT_FORMAT$PDF) c("```{=latex}", "```") else c("<pre>", "</pre>")
+```
+)--"
 
-  paste_with_blank_lines(
-    "# Filter references:",
-    tags[[1]],
-    paste0("```{r ", ODG$CHUNK_LABEL$FILTER_REFERENCE_LIST, ", echo = FALSE, results='asis'}"),
-    get_code_in_context(cat_mr()),
-    "```",
-    tags[[2]]
+  fill_template(
+    template,
+    list(
+      FILTER_REFERENCE_LIST = ODG$CHUNK_LABEL$FILTER_REFERENCE_LIST,
+      FILTER_TXT_TREE_VAR = ODG$VARNAME$FILTER_TXT_TREE_
+    )
   )
 }
 
 #' Preprocess ODG elements, in the order given
 #'
-#' `get_code_in_context()` must receive the *call* to a metareactive, not its
-#' value: `shinymeta::expandChain()` forces that argument in meta mode to get
-#' code out of it. Resolved values (`resolved`, and the second `latex()` call
-#' below) are therefore only ever used for inspection, never handed to it.
-#'
-#' A `"chunk"` element is a `function(header)` returning Rmd markup, which is
-#' inserted verbatim and must contain `header` (formatted for `output_format`).
-#' Anything other than a single non-NA string becomes an error element.
+#' The `codegen[[ODG$OUTPUT_FORMAT$PDF]]` of an element is a chunk, a `function(header)` returning Rmd markup, which
+#' is inserted verbatim and must contain `header`. A missing chunk, a chunk that fails and a chunk that returns anything
+#' other than a single non-NA string become an error element.
 #'
 #' @param odg_elements List of the flattened ODG elements to include; the caller
 #'   filters out unselected ones.
-#' @param output_format One of `ODG$OUTPUT_FORMAT` (`"html"`/`"pdf"`).
-#' @param get_code_in_context `function(x)` turning a metareactive call into the
-#'   R code reproducing it. Injected so it can be tested independently.
 #' @return Unnamed list of preprocessed elements: each with `codegen`
 #'   dropped and `code` and `kind` (one of `ODG$ELEMENT_KIND`) added.
 #' @keywords internal
 #' @noRd
-preprocess_odg_elements <- function(odg_elements, output_format, get_code_in_context) {
-  checkmate::assert_subset(output_format, as.character(unclass(ODG$OUTPUT_FORMAT)))
-
+preprocess_odg_elements <- function(odg_elements) {
   res <- vector(mode = "list", length = length(odg_elements))
   for (idx in seq_along(odg_elements)) {
     log_inform(sprintf("Preprocessing element (%d)", idx))
     odg_element <- odg_elements[[idx]]
     log_inform(paste0("Processing:", odg_element[["id"]]))
 
-    # Entries are keyed by the output format values themselves; missing -> NULL
-    codegen <- odg_element[["codegen"]][[output_format]]
+    chunk <- odg_element[["codegen"]][[ODG$OUTPUT_FORMAT$PDF]]
 
-    if (is.null(codegen)) {
-      code <- paste("Error creating", odg_element[["id"]], "Not available in", output_format, "format")
+    if (is.null(chunk)) {
+      code <- paste("Error creating", odg_element[["id"]], "Not available in", ODG$OUTPUT_FORMAT$PDF, "format")
       kind <- ODG$ELEMENT_KIND$ERROR
-    } else if (inherits(codegen, "chunk")) {
+    } else {
       # The chunk places the header itself, e.g. after a `\beginwidepage` whose `\clearpage` would otherwise strand it
-      chunk_code <- try(
-        codegen(header = ODG_ELEMENT_FORMATTERS[[output_format]][["header"]](odg_element)),
-        silent = TRUE
-      )
+      chunk_code <- try(chunk(header = ODG_ELEMENT_FORMATTERS[["header"]](odg_element)), silent = TRUE)
       if (!inherits(chunk_code, "try-error")) {
         if (checkmate::test_string(chunk_code)) {
           code <- chunk_code
@@ -914,53 +888,6 @@ preprocess_odg_elements <- function(odg_elements, output_format, get_code_in_con
         code <- paste("Error creating", odg_element[["id"]], attr(chunk_code, "condition")[["message"]])
         kind <- ODG$ELEMENT_KIND$ERROR
       }
-    } else if (inherits(codegen, "shinymeta_reactive")) {
-      resolved <- try(codegen(), silent = TRUE)
-      is_table <- identical(output_format, ODG$OUTPUT_FORMAT$PDF) &&
-        (is.data.frame(resolved) || inherits(resolved, "gt_tbl"))
-
-      if (inherits(resolved, "try-error")) {
-        code <- paste("Error creating", odg_element[["id"]], attr(resolved, "condition")[["message"]])
-        kind <- ODG$ELEMENT_KIND$ERROR
-      } else if (is_table) {
-        # TODO: This could be moved to the formatter section
-        latex <- if (is.data.frame(resolved)) {
-          # The id goes into LaTeX link targets and PDF strings, `chunk_label` is unique and has no special characters
-          shinymeta::metaReactive(
-            {
-              ..(codegen()) |>
-                dv.manager::utils_latex_tables$gt_latex_table(long_cell_id = ..(odg_element[["chunk_label"]]))
-            },
-            inline = TRUE
-          )
-        } else if (inherits(resolved, "gt_tbl")) {
-          shinymeta::metaReactive(
-            {
-              ..(codegen()) |>
-                gt::tab_options(latex.use_longtable = TRUE) |>
-                gt::as_latex() |>
-                dv.manager::utils_latex_tables$latex_header_repeat()
-            },
-            inline = TRUE
-          )
-        } else {
-          stop("Unknown table type")
-        }
-
-        code <- get_code_in_context(latex())
-        kind <- ODG$ELEMENT_KIND$TABLE
-      } else {
-        code <- get_code_in_context(codegen())
-        kind <- ODG$ELEMENT_KIND$DEFAULT
-      }
-    } else {
-      code <- paste(
-        "Error creating",
-        odg_element[["id"]],
-        "`codegen` field is neither a metareactive nor a chunk.",
-        "Module is not prepared or not activated for generating output documentation."
-      )
-      kind <- ODG$ELEMENT_KIND$ERROR
     }
 
     odg_element[["codegen"]] <- NULL
@@ -1029,15 +956,6 @@ build_odg_modal_ui <- function(odg_elements, ns, selected_tab = NA, file_name = 
     body_ui <- list(
       do.call(bslib::card, c(list(bslib::card_header(ODG$MSG$OUTPUTS_CARD)), switches)),
       bslib::card(
-        bslib::card_header(ODG$MSG$FORMAT_CARD),
-        shiny::radioButtons(
-          ns(ODG$ID$OUTPUT_FORMAT),
-          label = NULL,
-          # HTML output is hidden for now, the rest of the pipeline still supports it
-          choices = list(PDF = ODG$OUTPUT_FORMAT$PDF)
-        )
-      ),
-      bslib::card(
         bslib::card_header(ODG$MSG$FILE_NAME_CARD),
         shiny::textInput(
           ns(ODG$ID$FILE_NAME),
@@ -1072,30 +990,8 @@ build_odg_modal_ui <- function(odg_elements, ns, selected_tab = NA, file_name = 
   )
 }
 
-# Aliases
-# shinymeta::metaReactive2
-sm_mr2 <- shinymeta::metaReactive2
-
-# shinymeta::metaReactive
-sm_mr <- local({
-  f <- shinymeta::metaReactive
-  fargs <- formals(f)
-  fargs$localize <- TRUE
-  formals(f) <- fargs
-  f
-})
-
-# shinymeta::metaExpr
-sm_me <- local({
-  f <- shinymeta::metaExpr
-  fargs <- formals(f)
-  fargs$localize <- TRUE
-  formals(f) <- fargs
-  f
-})
-
-
-#' @describeIn odg_exported_functions Namespace of helpers that write LaTeX tables, used by the PDF table elements.
+#' @describeIn odg_exported_functions Namespace of helpers that write LaTeX tables, for chunks that print tables in the
+#'   PDF.
 #' @export
 utils_latex_tables <- local({
   # Workaround for gt versions predating the latex.header_repeat tab_options()

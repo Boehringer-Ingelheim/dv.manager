@@ -34,7 +34,7 @@ The download is a zip with the document as a PDF and the files that produced it.
 
 #### `load_fn`
 
-Only the body of `load_fn` is copied into the document, and the document runs in a new R process. So `load_fn` must 
+`load_fn` is copied into the document without its environment, and the document runs in a new R process. So `load_fn` must
 be self-contained, i.e. it must be able to run by itself in a new clean R session, therefore:
 
 - Have no arguments. Not even with defaults.
@@ -67,7 +67,7 @@ server(afmm) returns
          label   = "...",                 # optional: section title, defaults to <element_name>
          info    = "...",                 # optional: defaults to label
          codegen = list(
-           pdf = <metareactive | chunk>
+           pdf = <chunk>
          )
        ),
        ...
@@ -75,40 +75,43 @@ server(afmm) returns
    )
 ```
 
-## `codegen` option 1: metareactive
+## `codegen`: chunk
 
 ```{r}
-listing <- shinymeta::metaReactive(
-  {
-    adsl <- ..(afmm[["filtered_dataset_list"]]())[["adsl"]]
-    adsl[adsl[["AGE"]] > ..(input[["min_age"]]), ]
-  },
-  varname = "listing"
-)
+chunk <- function(header) {
+  paste0(
+    header,
+    "```{r ", session$ns("listing"), "}\n",
+    "adsl <- ", afmm[["odg"]][["id"]][["FILTERED_DATASET_LIST"]], "[[\"adsl\"]]\n",
+    "adsl[adsl[[\"AGE\"]] > ", deparse1(shiny::isolate(input[["min_age"]])), ", ]\n",
+    "```"
+  )
+}
 
 list(
   to_odg = list(
     listing = list(
       label = "Listing",
-      codegen = list(pdf = listing)
+      codegen = list(pdf = chunk)
     )
   )
 )
 ```
 
-## `codegen` option 2: chunk
-
-```{r}
-chunk <- structure(
-  function(header) {
-    paste0(header, "```{r}\nplot(1:10)\n```")
-  },
-  class = "chunk"
-)
-```
-
-- A `function(header)` with class `"chunk"` that returns Rmd markup as a single string. The markup is inserted as is.
+- A `function(header)` that returns Rmd markup as a single string. The markup is inserted as is.
 - `header` is the section title, already formatted as LaTeX and ending in a blank line.
+- The function is called when the document is generated, so it writes the current state of the module: read inputs
+  and reactives with `shiny::isolate()` and write them into the code as R literals.
+- The data is in variables the document defines before the module chunks. Refer to them by the names in
+  `afmm[["odg"]][["id"]]`:
+  - `DATASET_LIST`: the dataset list `load_fn` returns, with the subgroups of the app.
+  - `FILTERED_DATASET_LIST`: after the filter of the app.
+  - `FILTER_KEY`: the subject id variable.
+  - `FILTER_JSON`: the filter of the app, as the filter sends it.
+  - `FILTER_INFO`: the filter information `DATASET_LIST` is filtered with.
+  - `UNFILTERED_INFO_DATASET_LIST`: the dataset list with the filter information, kept for backward compatibility.
+- `dv.manager::utils_latex_tables` holds the helpers dv.manager uses to print data.frames and `gt` tables as LaTeX
+  tables.
 
 ## Precision of the values written into the document
 
@@ -118,14 +121,14 @@ always self-consistent: the code in the Rmd produces exactly the PDF.
 - **Data:** reloaded by `load_fn`, never written as text, so it is exact.
 - **Filter and subgroups:** written as the JSON text the app received, and parsed by the same function in the app and
   in the document. Range bounds are exact, so the document keeps the same rows as the app.
-- **Values a module writes into its code**, with `..()` in a metareactive or with `deparse()`/`deparse1()` in a chunk:
+- **Values a module writes into its code** with `deparse()`/`deparse1()`:
   numbers keep 15 significant digits. A number that needs more is rounded, e.g. `400 / 3` (`133.33333333333334`) is
   written as `133.333333333333`. When such a value is compared with the data, e.g. a threshold equal to a data value,
   the document can keep different rows than the app. Write the number with 17 significant digits to keep it exact:
 
 ```{r}
 # The document reads `as.numeric("133.33333333333334")`, the same double as in the app
-threshold <- as.numeric(..(sprintf("%.17g", input[["threshold"]])))
+paste0("threshold <- as.numeric(", deparse1(sprintf("%.17g", input[["threshold"]])), ")")
 ```
 
 ## Chunk labels
@@ -135,14 +138,14 @@ Chunk labels must be unique in the document. As convention we reuse the Shiny id
 - Some chunk labels are assigned by dv.manager. Those lables have the namespace `odg-` (`odg-setup`, `odg-data_source`, ...).
   - No module id can be `odg` or start with `odg-`.
 - `<module_id>-`: the module's chunks.
-  - metareactive: labelled `<module_id>-<element_name>`. Characters knitr rejects become `_`.
-  - chunk: the module labels its own chunks. Every chunk must be labelled using the shiny namespace (`session$ns(NULL)` for a single chunk).
+  - The module labels its own chunks. Every chunk must be labelled using the shiny namespace (`session$ns(NULL)` for a single chunk).
   Any other id that must be unique in the document (e.g. LaTeX link targets) must be labelled and namespaced also.
     - Unlabelled chunks are also an option, knitr numbers them.
 
 ## Code formatting with air
 
-The R code in the document is formatted with [air], using the following logic.
+The data source code dv.manager writes into the document is formatted with [air], found with the following logic.
+Module chunks are inserted as they are.
 
 1. `options(dv_odg_air_path = "/path/to/air")`
 2. environment variable `DV_ODG_AIR_PATH`

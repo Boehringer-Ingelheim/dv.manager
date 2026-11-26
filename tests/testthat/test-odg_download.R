@@ -2,7 +2,9 @@ local({
   table_module <- list(
     ui = function(module_id) NULL,
     server = function(afmm) {
-      tbl <- sm_mr(..(afmm[["filtered_dataset_list"]]())[["adsl"]], varname = "tbl")
+      tbl <- function(header) {
+        paste0(header, "```{r mod1-tbl}\n", afmm[["odg"]][["id"]][["FILTERED_DATASET_LIST"]], "[[\"adsl\"]]\n```")
+      }
       list(to_odg = list(tbl = list(label = "Table", codegen = list(pdf = tbl))))
     },
     module_id = "mod1"
@@ -87,17 +89,17 @@ local({
     shiny::testServer(app_server_test(odg_options("not a function")), {
       session$setInputs(!!ID$DATASET_LIST_SELECTOR := "D1")
       session$setInputs(`filter-filter_state_json_input` = filter_json("AGE"))
-      session$setInputs(output_format = ODG$OUTPUT_FORMAT$PDF, odg_file_name = "report")
+      session$setInputs(odg_file_name = "report")
       expect_error(output[[ODG$ID$ODG_CODE]])
     })
     expect_identical(spy$notifications, ODG$MSG$GENERATION_FAILED)
 
-    # A filter that cannot be applied ends the code expansion with a silent error
+    # A filter that cannot be applied ends the generation with a silent error
     spy <- local_ui_spy()
     shiny::testServer(app_server_test(odg_options(valid_load_fn)), {
       session$setInputs(!!ID$DATASET_LIST_SELECTOR := "D1")
       session$setInputs(`filter-filter_state_json_input` = filter_json("MISSING"))
-      session$setInputs(output_format = ODG$OUTPUT_FORMAT$PDF, odg_file_name = "report")
+      session$setInputs(odg_file_name = "report")
       expect_error(output[[ODG$ID$ODG_CODE]])
     })
     expect_identical(spy$notifications[[length(spy$notifications)]], ODG$MSG$GENERATION_FAILED)

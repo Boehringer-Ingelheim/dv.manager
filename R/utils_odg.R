@@ -1,17 +1,7 @@
-is.metareactive <- function(x) {
-  # nolint
-  inherits(x, "shinymeta_reactive")
-}
-
-is.anyreactive <- function(x) {
-  # nolint
-  inherits(x, "reactive") | inherits(x, "shinymeta_reactive")
-}
-
 #' Format the R code shown in the ODG report with air
 #'
 #' air is looked up in the `dv_odg_air_path` option, then in the `DV_ODG_AIR_PATH` environment variable, then on the
-#' `PATH`. Meant as the `formatter` of `shinymeta::formatCode()`.
+#' `PATH`.
 #'
 #' @param text `[character]` R code, one or more lines.
 #' @return `[character]` Formatted code, one element per line, or `text` unchanged if air is not found or fails.

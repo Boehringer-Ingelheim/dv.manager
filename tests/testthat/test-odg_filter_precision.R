@@ -4,9 +4,12 @@
 # `deparse()` writes -1/3 as -0.333333333333333 (above the true value) and 400/3 as 133.333333333333 (below it), so
 # a filter on [-1/3, 400/3] rounded to 15 digits drops the subjects at both bounds
 precision_dataset_list <- function() {
-  adsl <- data.frame(USUBJID = c("S1", "S2", "S3"), VAL = c(-1 / 3, 0.5, 400 / 3))
+  # As `run_app()` and `app_server_()` prepare it, the document rebuilds it from `load_fn`
+  adsl <- data.frame(USUBJID = factor(c("S1", "S2", "S3")), VAL = c(-1 / 3, 0.5, 400 / 3))
   attr(adsl, "meta") <- list(mtime = as.POSIXct("2026-01-01", tz = "UTC"))
-  list(DL = list(adsl = adsl))
+  dataset_list <- add_date_range(list(adsl = adsl))
+  attr(dataset_list, "dataset_list_name") <- "DL"
+  dataset_list
 }
 
 # Bounds written with 17 significant digits, which read back as the same doubles, like the JSON the filter sends
@@ -38,70 +41,44 @@ test_that("r_filter_from_json_filter() parses range bounds exactly", {
   expect_identical(res[["raw"]], json)
 })
 
-test_that("the generated code keeps the same rows as the app when filter bounds need 17 digits", {
-  module_info <- resolve_module_list(list())
-  testing_options <- list(
-    afmm_static = list(data = precision_dataset_list(), module_names = module_info[["module_name"]]),
-    filter_dataset_name = "adsl",
-    module_info = module_info,
-    filter_key = "USUBJID",
-    filter_info = list(filter_default_state = NULL),
-    enable_subgroup = FALSE
+# The filtered dataset list of the document, with `doc_dataset_list` standing in for what `load_fn` returns
+run_doc_data_code <- function(doc_dataset_list, filter_json) {
+  code <- build_odg_data_code(
+    load_fn = function() doc_dataset_list,
+    dataset_list_name = "DL",
+    subject_filter_dataset_name = "adsl",
+    filter_key_var = "USUBJID",
+    subgroups = list(),
+    incorrect_subgroups = character(0),
+    filter_json = filter_json
   )
+  # Outside the package namespace, as when the Rmd from the zip is knitted again
+  doc_env <- new.env(parent = globalenv())
+  doc_env[["doc_dataset_list"]] <- doc_dataset_list
+  eval(parse(text = code), envir = doc_env)
+  doc_env[[ODG$VARNAME$FILTERED_DATASET_LIST]]
+}
 
-  shiny::testServer(app_server_test(testing_options), {
-    session$setInputs(!!ID$DATASET_LIST_SELECTOR := "DL")
-    session$setInputs(`filter-filter_state_json_input` = precision_filter_json(-1 / 3, 400 / 3))
+test_that("the generated code keeps the same rows as the app when filter bounds need 17 digits", {
+  json <- precision_filter_json(-1 / 3, 400 / 3)
+  dataset_list <- precision_dataset_list()
+  # As the filter server and `filtered_dataset_list` compute it in the app
+  filter_info <- combine_filter_info(
+    get_filter_info(dataset_list, r_filter_from_json_filter(json, "main_server"), "USUBJID")
+  )
+  app_filtered_dataset_list <- get_filtered_dataset_list(dataset_list, filter_info[["result"]][["filter_info"]])
 
-    # The download handler's path: the selected data stands in for `load_fn`, then expand, deparse and format
-    ec <- shinymeta::newExpansionContext()
-    ec$substituteMetaReactive(selected_dataset_list, function() shinymeta::metaExpr(app_selected_dataset_list))
-    code <- shinymeta::expandChain(invisible(filtered_dataset_list()), .expansionContext = ec) |>
-      shinymeta::formatCode(formatter = format_odg_code, width = 400L) |>
-      as.character() |>
-      paste(collapse = "\n")
-
-    # Outside the package namespace, as when the Rmd from the zip is knitted again
-    doc_env <- new.env(parent = globalenv())
-    doc_env[["app_selected_dataset_list"]] <- selected_dataset_list()
-    doc_filtered_dataset_list <- eval(parse(text = code), envir = doc_env)
-
-    expect_identical(nrow(filtered_dataset_list()[["adsl"]]), 3L)
-    expect_identical(doc_filtered_dataset_list, filtered_dataset_list())
-  })
+  expect_identical(nrow(app_filtered_dataset_list[["adsl"]]), 3L)
+  expect_identical(run_doc_data_code(dataset_list, json), app_filtered_dataset_list)
 })
 
 test_that("the generated code stops with the filter errors when the filter does not apply to the reloaded data", {
-  module_info <- resolve_module_list(list())
-  testing_options <- list(
-    afmm_static = list(data = precision_dataset_list(), module_names = module_info[["module_name"]]),
-    filter_dataset_name = "adsl",
-    module_info = module_info,
-    filter_key = "USUBJID",
-    filter_info = list(filter_default_state = NULL),
-    enable_subgroup = FALSE
+  # `load_fn` reloads the data in the document, here it no longer has the filtered variable
+  reloaded_dataset_list <- precision_dataset_list()
+  reloaded_dataset_list[["adsl"]][["VAL"]] <- NULL
+
+  expect_error(
+    run_doc_data_code(reloaded_dataset_list, precision_filter_json(-1 / 3, 400 / 3)),
+    "may differ from the data in the app.*does not contain col `VAL`"
   )
-
-  shiny::testServer(app_server_test(testing_options), {
-    session$setInputs(!!ID$DATASET_LIST_SELECTOR := "DL")
-    session$setInputs(`filter-filter_state_json_input` = precision_filter_json(-1 / 3, 400 / 3))
-
-    ec <- shinymeta::newExpansionContext()
-    ec$substituteMetaReactive(selected_dataset_list, function() shinymeta::metaExpr(app_selected_dataset_list))
-    code <- shinymeta::expandChain(invisible(filtered_dataset_list()), .expansionContext = ec) |>
-      shinymeta::formatCode(formatter = format_odg_code, width = 400L) |>
-      as.character() |>
-      paste(collapse = "\n")
-
-    # `load_fn` reloads the data in the document, here it no longer has the filtered variable
-    reloaded_dataset_list <- selected_dataset_list()
-    reloaded_dataset_list[["adsl"]][["VAL"]] <- NULL
-    doc_env <- new.env(parent = globalenv())
-    doc_env[["app_selected_dataset_list"]] <- reloaded_dataset_list
-
-    expect_error(
-      eval(parse(text = code), envir = doc_env),
-      "may differ from the data in the app.*does not contain col `VAL`"
-    )
-  })
 })

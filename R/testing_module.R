@@ -2786,24 +2786,25 @@ odg_dataset_name_server <- function(id, afmm) {
     function(input, output, session) {
       output[["name"]] <- shiny::renderText(afmm[["dataset_metadata"]][["name"]]())
 
+      # Refers to the dataset list of the document by name
+      chunk <- function(header) {
+        paste0(
+          header,
+          "```{r ",
+          session[["ns"]]("dataset_name"),
+          "}\n",
+          "attr(",
+          afmm[["odg"]][["id"]][["DATASET_LIST"]],
+          ", \"dataset_list_name\")\n",
+          "```"
+        )
+      }
+
       list(
         to_odg = list(
           dataset_name = list(
             label = "Dataset name",
-            codegen = list(
-              html = sm_mr(
-                {
-                  attr(..(afmm[["unfiltered_dataset_list"]]()), "dataset_list_name")
-                },
-                varname = "dataset_name"
-              ),
-              pdf = sm_mr(
-                {
-                  attr(..(afmm[["unfiltered_dataset_list"]]()), "dataset_list_name")
-                },
-                varname = "dataset_name"
-              )
-            )
+            codegen = list(pdf = chunk)
           )
         )
       )
