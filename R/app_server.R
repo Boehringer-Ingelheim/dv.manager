@@ -75,8 +75,6 @@ app_server_ <- function(input, output, session, opts) {
   #   Measured using `lobstr::obj_size()`
   #   Through the server: keep `dataset_list` from several testServer() sessions with `<<-` and compare the same way
 
-  # TODO: Fix unfiltered_blablaba_info
-
   # TODO: Run checkers more efficiently
 
   selected_dataset_list <- local({
@@ -170,6 +168,27 @@ app_server_ <- function(input, output, session, opts) {
     }
   )
 
+  # Backward compatibility only, to be removed. Keeps the fields it had before the dataset list became static
+  unfiltered_dataset_list_with_filter_info <- shiny::reactive({
+    r_filter_info <- filter_info()
+    list(
+      unfiltered_dataset_list = dataset_list,
+      filter_info = r_filter_info[["info"]],
+      # Old call shape `x[["get_filtered_dataset"]](x, name, vars, mask)`
+      get_filtered_dataset = function(unfiltered_dataset_list_with_filter_info, name, vars, mask) {
+        dv.manager::get_filtered_dataset(
+          unfiltered_dataset_list_with_filter_info[["unfiltered_dataset_list"]],
+          unfiltered_dataset_list_with_filter_info[["filter_info"]],
+          name,
+          vars,
+          mask
+        )
+      },
+      error_list = r_filter_info[["error_list"]],
+      dataset_list_filter = dv.manager::r_filter_from_json_filter(r_filter_info[["json"]], "main_server")
+    )
+  })
+
   shiny::observeEvent(
     {
       input[[ID$NAV_HEADER]]
@@ -226,6 +245,7 @@ app_server_ <- function(input, output, session, opts) {
       dataset_list
     }),
     filtered_dataset_list = filtered_dataset_list,
+    unfiltered_dataset_list_with_filter_info = unfiltered_dataset_list_with_filter_info,
     filter_info = filter_info,
     dataset_name = shiny::reactive({
       log_warn(
