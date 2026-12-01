@@ -1042,12 +1042,6 @@ new_filter_server <- function(
 
     # The rows each dataset keeps are sent by `observe_filter_row_count()`, the filter information is computed outside
 
-    # shiny::observeEvent(input[[ID$FILTER_LOG_INPUT]], {
-    #   for (msg in input[[ID$FILTER_LOG_INPUT]]) {
-    #     shiny::showNotification(msg, type = "warn", duration = NULL)
-    #   }
-    # })
-
     output[[ID$EXPORT_FILTER_CODE_INPUT]] <- shiny::downloadHandler(
       filename = "filter.txt",
       content = function(file) {
