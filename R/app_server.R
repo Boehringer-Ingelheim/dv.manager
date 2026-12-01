@@ -339,6 +339,7 @@ app_server_ <- function(input, output, session, opts) {
       }
     ),
     static_dataset_list = dataset_list,
+    filter_info = filter_info,
     filter_metadata = list(
       output = shiny::reactive({
         log_warn(
