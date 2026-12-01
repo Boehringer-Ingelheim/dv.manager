@@ -3,8 +3,8 @@
 %   R/utils_date.R, R/utils_preproc.R
 \name{odg_exported_functions}
 \alias{odg_exported_functions}
-\alias{combine_filter_info}
-\alias{get_filter_info}
+\alias{merge_filter_info}
+\alias{get_filter_info_sep}
 \alias{filter_info_from_json}
 \alias{r_filter_from_json_filter}
 \alias{get_filtered_dataset}
@@ -20,9 +20,9 @@
 \alias{prepare_dataset_list}
 \title{Functions exported for the output document generation (ODG)}
 \usage{
-combine_filter_info(filter_info)
+merge_filter_info(filter_info_sep)
 
-get_filter_info(unfiltered_dataset_list, dataset_list_filter, filter_key_var)
+get_filter_info_sep(dataset_list, r_filter, filter_key_var)
 
 filter_info_from_json(dataset_list, json_filter, filter_key_var)
 
@@ -65,21 +65,23 @@ from_grouped_tbl_to_df_dataset_list(dataset_list)
 prepare_dataset_list(dataset_list, dataset_list_name)
 }
 \arguments{
-\item{filter_info}{\code{list(result = list(subject =, dataset =), error_list =)}, as returned by \code{get_filter_info()}.}
-
-\item{unfiltered_dataset_list}{Named list of data.frames, carrying a \code{dataset_list_name} attribute.}
-
-\item{dataset_list_filter}{Parsed filter state (\code{parsed}, \code{raw}), as returned by \code{r_filter_from_json_filter()}.}
-
-\item{filter_key_var}{Column identifying subjects.}
+\item{filter_info_sep}{\code{list(result = list(subject =, dataset =), error_list =)}, as returned by
+\code{get_filter_info_sep()}.}
 
 \item{dataset_list}{Named list of data.frames.}
+
+\item{r_filter}{Parsed filter state (\code{parsed}, \code{raw}), as returned by \code{r_filter_from_json_filter()}.}
+
+\item{filter_key_var}{Column identifying subjects.}
 
 \item{json_filter}{Filter state as a JSON string, or \code{NULL} before the filter sends one.}
 
 \item{id}{Label for the log.}
 
 \item{strict}{Validate \code{json_filter} against the filter schema before parsing.}
+
+\item{filter_info}{\code{odg_unfiltered_dataset_list_with_filter_info()} takes the result of \code{filter_info_from_json()};
+\code{get_filtered_dataset()}, \code{get_filtered_dataset_list()} and \code{txt_tree_from_filter_info()} its \code{result$filter_info}.}
 
 \item{name}{Name of the dataset to filter.}
 
@@ -93,11 +95,11 @@ prepare_dataset_list(dataset_list, dataset_list_name)
 
 \item{incorrect_subgroups}{\verb{[character(n)]} Subgroups the app could not apply.}
 
+\item{unfiltered_dataset_list}{Dataset list with the subgroups, before the filter.}
+
 \item{date_range}{\verb{[POSIXct(2)]} As set by \code{add_date_range()}.}
 
 \item{dataset_list_name}{\verb{[character(1)]} Name of the dataset list in the app.}
-
-\item{unfiltered_dataset_list_with_filter_info}{\code{list(unfiltered_dataset_list =, filter_info =, dataset_list_filter =, ...)}, as produced by the \code{unfiltered_dataset_list_with_filter_info} reactive.}
 }
 \description{
 Internal, do not use. This document groups all functions in dv.manager that must be exported because of ODG. They are
@@ -105,14 +107,14 @@ not meant to be called by apps or modules, and they can change without notice.
 }
 \section{Functions}{
 \itemize{
-\item \code{combine_filter_info()}: Combine subject- and dataset-level filter results into one filter_info.
+\item \code{merge_filter_info()}: Combine subject- and dataset-level filter results into one filter_info.
 Returns \code{list(result = list(subjects =, filter_info =), error_list =)}.
 
-\item \code{get_filter_info()}: Resolve subject- and dataset-level filter results for a dataset list. Returns
-\verb{list(result = list(subject =, dataset =) or NULL, error_list =)}.
+\item \code{get_filter_info_sep()}: Resolve subject- and dataset-level filter results for a dataset list, which must
+carry a \code{dataset_list_name} attribute. Returns \verb{list(result = list(subject =, dataset =) or NULL, error_list =)}.
 
 \item \code{filter_info_from_json()}: Filter information of \code{dataset_list} for the filter \code{json_filter} holds, as the
-app computes it. Returns the result of \code{combine_filter_info()}.
+app computes it. Returns the result of \code{merge_filter_info()}.
 
 \item \code{r_filter_from_json_filter()}: Parse the filter state sent by the filter UI. Returns \code{list(parsed =, raw =)},
 or \code{NA_character_} if \code{json_filter} is not a non-empty string.
@@ -121,7 +123,7 @@ or \code{NA_character_} if \code{json_filter} is not a non-empty string.
 data.frame, with levels and labels carried over from the unfiltered dataset.
 
 \item \code{get_filtered_dataset_list()}: Apply the resolved filter info to every dataset in the list. Returns a named
-list of filtered data.frames, one per entry of \code{unfiltered_dataset_list}.
+list of filtered data.frames, one per entry of \code{dataset_list}.
 
 \item \code{txt_tree_from_filter_info()}: Describe the filter \code{json_filter} holds, applied to \code{dataset_list} with
 \code{filter_info} (\code{result$filter_info} of \code{filter_info_from_json()}), as a plain-text tree for the output document.

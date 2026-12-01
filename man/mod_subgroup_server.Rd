@@ -6,57 +6,37 @@
 \usage{
 mod_subgroup_server(
   id,
-  selected_dataset_list,
+  dataset_list,
+  subgroups,
+  incorrect_subgroups,
   subject_filter_dataset_name,
   filter_key_var
 )
 }
 \arguments{
-\item{id}{Character string. The module namespace ID.}
+\item{id}{\verb{[character(1)]} module namespace ID}
 
-\item{selected_dataset_list}{Reactive expression returning a named list of datasets.
-Must NOT contain any previously added subgroups. Recursively passing a dataset_list
-that already has subgroups added is not possible.}
+\item{dataset_list}{\verb{[list]} dataset list without subgroups, new subgroups are defined on it}
 
-\item{subject_filter_dataset_name}{Character string. Name of the dataset in
-\code{selected_dataset_list} that contains the subjects to be filtered and categorized.}
+\item{subgroups}{\verb{[list]} subgroup definitions applied in this session, see \code{apply_subgroups()}}
 
-\item{filter_key_var}{Character string. Name of the variable used to join/filter
-subjects across datasets (typically a subject ID variable).}
+\item{incorrect_subgroups}{\verb{[character(n)]} names in \code{subgroups} that could not be applied}
+
+\item{subject_filter_dataset_name}{\verb{[character(1)]} dataset in \code{dataset_list} subgroups are added to}
+
+\item{filter_key_var}{\verb{[character(1)]} subject ID variable}
 }
 \value{
-A reactive function that when called applies the created subgroups to a
-dataset list. The returned function takes the same arguments as \code{apply_subgroups()}
-and returns a list with components:
-\itemize{
-\item \code{dataset_list} The input dataset list with subgroup variables added
-\item \code{error_list} A list of error conditions encountered during application
-}
+\verb{[list]} \code{subgroups}, a \code{shiny::reactiveVal()} holding the subgroups a bookmark stores. Applying the draft
+sets it to the draft, \code{app_server_()} bookmarks it and sets it back to \code{subgroups}
 }
 \description{
-Server function for the subgroup module that allows users to create and manage
-subject subgroups based on filter criteria. Subgroups are created by assigning
-subjects to categories using filter conditions. Each subject can belong to only
-one category within a subgroup, with unassigned subjects placed in an "others" category.
+Lets the user define subject subgroups from filter criteria. Subgroups are fixed for the session, \code{app_server_()}
+applies the bookmarked ones before the module starts. The user adds and removes subgroups in a draft and applies all
+the changes at once, which \code{app_server_()} offers to open here or in a new tab.
 }
 \details{
-The module manages the following key reactive values:
-\itemize{
-\item \code{subgroups} A list of subgroup definitions, each containing category
-labels and filter specifications
-\item \code{cat_assignments} Current filter assignments for each category while
-building a subgroup
-}
-
-The module supports:
-\itemize{
-\item Binary subgroups: One category defined by a filter,
-the other contains all remaining subjects
-\item Multi-category subgroups (3-10 categories): Multiple categories each
-defined by filters, plus an "others" category for unassigned subjects.
-Includes validation to prevent subjects from appearing in multiple categories
-}
-
-State persistence through bookmarking is supported for the subgroups reactive value.
+Binary subgroups have one category defined by a filter and the remaining subjects in the other. Multi-category
+subgroups (3-10 categories) have one filter per category, which may not share subjects, and an "others" category.
 }
 \keyword{internal}
