@@ -1844,7 +1844,7 @@ local({
         ds = list(mask = c(TRUE, FALSE, TRUE), lvls = list())
       )
     )
-    res <- get_filtered_dataset(ufd_with_fi, "ds")
+    res <- get_filtered_dataset(ufd_with_fi[["unfiltered_dataset_list"]], ufd_with_fi[["filter_info"]], "ds")
     expect_equal(nrow(res), 2)
     expect_equal(res$id, c(1L, 3L))
     expect_false(lobstr::obj_addr(res$id) == lobstr::obj_addr(ufd_with_fi$unfiltered_dataset_list$ds$id))
@@ -1859,7 +1859,12 @@ local({
         ds = list(mask = c(TRUE, TRUE, TRUE), lvls = list())
       )
     )
-    res <- get_filtered_dataset(ufd_with_fi, "ds", mask = c(TRUE, FALSE, TRUE))
+    res <- get_filtered_dataset(
+      ufd_with_fi[["unfiltered_dataset_list"]],
+      ufd_with_fi[["filter_info"]],
+      "ds",
+      mask = c(TRUE, FALSE, TRUE)
+    )
     expect_equal(res$id, c(1L, 3L))
     expect_false(lobstr::obj_addr(res$id) == lobstr::obj_addr(ufd_with_fi$unfiltered_dataset_list$ds$id))
   })
@@ -1874,7 +1879,12 @@ local({
       )
     )
 
-    res <- get_filtered_dataset(ufd_with_fi, "ds", vars = c("a", "c"))
+    res <- get_filtered_dataset(
+      ufd_with_fi[["unfiltered_dataset_list"]],
+      ufd_with_fi[["filter_info"]],
+      "ds",
+      vars = c("a", "c")
+    )
     expect_equal(names(res), c("a", "c"))
     expect_true(lobstr::obj_addr(res$a) == lobstr::obj_addr(ufd_with_fi$unfiltered_dataset_list$ds$a))
     expect_true(lobstr::obj_addr(res$c) == lobstr::obj_addr(ufd_with_fi$unfiltered_dataset_list$ds$c))
@@ -1892,7 +1902,13 @@ local({
       )
     )
 
-    res <- get_filtered_dataset(ufd_with_fi, "ds", vars = c("x"), mask = c(TRUE, FALSE, FALSE))
+    res <- get_filtered_dataset(
+      ufd_with_fi[["unfiltered_dataset_list"]],
+      ufd_with_fi[["filter_info"]],
+      "ds",
+      vars = c("x"),
+      mask = c(TRUE, FALSE, FALSE)
+    )
     expect_equal(attr(res$x, "label"), "label")
   })
 
@@ -1907,7 +1923,7 @@ local({
       )
     )
 
-    res <- get_filtered_dataset(ufd_with_fi, "ds")
+    res <- get_filtered_dataset(ufd_with_fi[["unfiltered_dataset_list"]], ufd_with_fi[["filter_info"]], "ds")
     expect_true(lobstr::obj_addr(res$a) == lobstr::obj_addr(ufd_with_fi$unfiltered_dataset_list$ds$a))
     expect_true(lobstr::obj_addr(res$b) == lobstr::obj_addr(ufd_with_fi$unfiltered_dataset_list$ds$b))
     expect_true(lobstr::obj_addr(res$c) == lobstr::obj_addr(ufd_with_fi$unfiltered_dataset_list$ds$c))
@@ -1925,7 +1941,10 @@ local({
       )
     )
 
-    res <- attr(get_filtered_dataset(ufd_with_fi, "ds"), "label")
+    res <- attr(
+      get_filtered_dataset(ufd_with_fi[["unfiltered_dataset_list"]], ufd_with_fi[["filter_info"]], "ds"),
+      "label"
+    )
     expect_identical(res, "label")
   })
 
@@ -2196,7 +2215,7 @@ local({
     }
   )
 
-  test_that("combine_filter_info returns combined filter info", {
+  test_that("merge_filter_info returns combined filter info", {
     # Both in subject and in dataset
     # Subject is copied
     # Datasets are combined (Both and 1 in one and not in the other)
@@ -2291,8 +2310,18 @@ local({
     )
 
     expect_identical(
-      combine_filter_info(filter_info),
+      merge_filter_info(filter_info),
       expected_filter_info
+    )
+  })
+
+  test_that("merge_filter_info returns the error list of a filter with errors", {
+    error_list <- new_error_list()
+    error_list$push(FC$ERRORS$FILTER_IS_NA)
+
+    expect_identical(
+      merge_filter_info(list(result = NULL, error_list = error_list)),
+      list(result = NULL, error_list = error_list)
     )
   })
 })

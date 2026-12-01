@@ -97,20 +97,29 @@ local({
 
   # Tests ----
 
+  # A session loads the dataset list it was bookmarked with, the first one otherwise
+  on_dataset_list <- function(dataset_list_name) {
+    restored_session(stats::setNames(list(dataset_list_name), ID$DATASET_LIST_SELECTOR))
+  }
+  # The dataset list as the session prepares it
+  loaded <- function(dataset_list_name) prepare_dataset_list(datasets[[dataset_list_name]], dataset_list_name)
+
   test_that(
     vdoc[["add_spec"]](
       "dv.manager should receive a list of datasets that is available for the modules of the application",
       c(specs$MODULES$MODULE_ACCESS_UNFILTERED_DATASET_LIST, specs$DATASETS$DATASET_LIST_NOT_NULL)
     ),
     {
-      testServer(app_server_test(testing_options), {
-        # Test we can select one
-        session$setInputs(!!ID$DATASET_LIST_SELECTOR := "mpg_wt")
-        # Test it is loaded and available in the app
-        expect_equal(unfiltered_dataset_list(), datasets[["mpg_wt"]], ignore_attr = TRUE)
-        # Test when passed through identity module is the same as the input one
-        expect_equal(module_output[["id_1"]](), datasets[["mpg_wt"]], ignore_attr = TRUE)
-      })
+      shiny::testServer(
+        app_server_test(testing_options),
+        {
+          # Test it is loaded and available in the app
+          expect_equal(afmm[["unfiltered_dataset_list"]](), loaded("mpg_wt"))
+          # Test when passed through identity module is the same as the input one
+          expect_equal(module_output[["id_1"]](), loaded("mpg_wt"))
+        },
+        session = on_dataset_list("mpg_wt")
+      )
     }
   )
 
@@ -120,10 +129,12 @@ local({
       c(specs$DATASETS$DATASET_LIST_NAMED, specs$DATASETS$DATASET_LIST_LABELS_DISPLAY)
     ),
     {
-      testServer(app_server_test(testing_options), {
-        session$setInputs(!!ID$DATASET_LIST_SELECTOR := "mpg_carb") # Test we can select one using the label provided
-        expect_equal(unfiltered_dataset_list(), datasets[["mpg_carb"]], ignore_attr = TRUE)
-      })
+      # Test we can select one using the label provided
+      shiny::testServer(
+        app_server_test(testing_options),
+        expect_equal(afmm[["unfiltered_dataset_list"]](), loaded("mpg_carb")),
+        session = on_dataset_list("mpg_carb")
+      )
     }
   )
 
@@ -133,10 +144,11 @@ local({
       c(specs$DATASETS$DATASET_LIST_NAMED, specs$DATASETS$DATASET_LIST_LABELS_DISPLAY)
     ),
     {
-      testServer(app_server_test(testing_options), {
-        session$setInputs(!!ID$DATASET_LIST_SELECTOR := "mpg_carb") # Test we can select one
-        expect_equal(output$dataset_name, "Dataset name: mpg_carb") # Test the output is the expected
-      })
+      shiny::testServer(
+        app_server_test(testing_options),
+        expect_equal(output$dataset_name, "Dataset name: mpg_wt"),
+        session = on_dataset_list("mpg_wt")
+      )
     }
   )
 
@@ -146,12 +158,14 @@ local({
       c(specs$DATASETS$DATASET_LIST_SWITCHING_ALLOWED)
     ),
     {
-      testServer(app_server_test(testing_options), {
-        session$setInputs(!!ID$DATASET_LIST_SELECTOR := "mpg_carb") # Test we can select one
-        expect_equal(unfiltered_dataset_list(), datasets[["mpg_carb"]], ignore_attr = TRUE) # Test expected output
-        session$setInputs(!!ID$DATASET_LIST_SELECTOR := "mpg_wt") # Test we can select another one
-        expect_equal(unfiltered_dataset_list(), datasets[["mpg_wt"]], ignore_attr = TRUE)
-      })
+      # Selecting another dataset list bookmarks the app with it, the session restored from that bookmark loads it
+      for (dataset_list_name in c("mpg_carb", "mpg_wt")) {
+        shiny::testServer(
+          app_server_test(testing_options),
+          expect_equal(afmm[["unfiltered_dataset_list"]](), loaded(dataset_list_name)),
+          session = on_dataset_list(dataset_list_name)
+        )
+      }
     }
   )
 
@@ -161,12 +175,18 @@ local({
       c(specs$DATASETS$DATASET_LIST_SINGLE_ACTIVE)
     ),
     {
-      testServer(app_server_test(testing_options), {
-        session$setInputs(!!ID$DATASET_LIST_SELECTOR := "mpg_carb") # Test we can select one
-        expect_equal(unfiltered_dataset_list(), datasets[["mpg_carb"]], ignore_attr = TRUE) # Test expected output
-        session$setInputs(!!ID$DATASET_LIST_SELECTOR := "mpg_wt") # Test we can select another one
-        expect_equal(unfiltered_dataset_list(), datasets[["mpg_wt"]], ignore_attr = TRUE)
-      })
+      # The bookmark that would load the other dataset list is offered, not applied in this session
+      bookmarking_options <- testing_options
+      bookmarking_options[["onBookmarked"]] <- function(fun) function() NULL
+      shiny::testServer(
+        app_server_test(bookmarking_options),
+        {
+          expect_equal(afmm[["unfiltered_dataset_list"]](), loaded("mpg_carb"))
+          suppressWarnings(session$setInputs(!!ID$DATASET_LIST_SELECTOR := "mpg_wt")) # doBookmark() is a mock no-op
+          expect_equal(afmm[["unfiltered_dataset_list"]](), loaded("mpg_carb"))
+        },
+        session = on_dataset_list("mpg_carb")
+      )
     }
   )
 
@@ -178,8 +198,7 @@ local({
     {
       withr::local_locale(.new = list("LC_TIME" = "en_US.UTF-8"))
 
-      testServer(app_server_test(testing_options), {
-        session$setInputs(!!ID$DATASET_LIST_SELECTOR := "mpg_carb")
+      shiny::testServer(app_server_test(testing_options), {
         expect_equal(output$dataset_date, "Dataset date: 2021-Jan-13 (UTC) - 2021-Jan-14 (UTC)")
       })
     }
@@ -265,8 +284,7 @@ local({
         enable_subgroup = FALSE
       )
 
-      testServer(app_server_test(testing_options), {
-        session$setInputs(!!ID$DATASET_LIST_SELECTOR := "mpg_carb")
+      shiny::testServer(app_server_test(testing_options), {
         expect_equal(output$dataset_date, "Dataset date: Date unavailable")
       }) |>
         expect_warning(regexp = "(?:mpg|carb|wt) has no date. no meta attribute or no mtime entry") |>

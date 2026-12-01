@@ -103,6 +103,8 @@ local({
 
   root_app <- start_app_driver(app_expr)
   if (is.null(root_app)) {
+    # `start_app_driver()` starts no app when the shiny tests are skipped
+    skip_if_not_running_shiny_tests()
     stop("App could not be initialized")
   }
 
@@ -195,13 +197,17 @@ local({
       current_name <- attr(unfiltered_dataset_list, "dataset_list_name")
       expect_identical(current_name, names(dataset_lists)[[1]])
 
+      # Picking another dataset list offers a bookmark of the app with it, this session keeps its dataset list
       app$set_inputs(!!ID$DATASET_LIST_SELECTOR := names(dataset_lists)[[2]])
       app$wait_for_idle()
-      unfiltered_dataset_list <- shiny::isolate(app$get_values(export = "afmm-afmm")[["export"]][["afmm-afmm"]][[
-        "unfiltered_dataset_list"
-      ]]())
-      current_name <- attr(unfiltered_dataset_list, "dataset_list_name")
-      expect_identical(current_name, names(dataset_lists)[[2]])
+      switched_app <- ..open_bookmark_dialog(app)
+      on.exit(switched_app$stop(), add = TRUE)
+      loaded_name <- function(app) {
+        afmm <- app$get_values(export = "afmm-afmm")[["export"]][["afmm-afmm"]]
+        attr(shiny::isolate(afmm[["unfiltered_dataset_list"]]()), "dataset_list_name")
+      }
+      expect_identical(loaded_name(switched_app), names(dataset_lists)[[2]])
+      expect_identical(loaded_name(app), names(dataset_lists)[[1]])
     }
   )
 

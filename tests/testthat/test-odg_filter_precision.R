@@ -63,8 +63,8 @@ test_that("the generated code keeps the same rows as the app when filter bounds 
   json <- precision_filter_json(-1 / 3, 400 / 3)
   dataset_list <- precision_dataset_list()
   # As the filter server and `filtered_dataset_list` compute it in the app
-  filter_info <- combine_filter_info(
-    get_filter_info(dataset_list, r_filter_from_json_filter(json, "main_server"), "USUBJID")
+  filter_info <- merge_filter_info(
+    get_filter_info_sep(dataset_list, r_filter_from_json_filter(json, "main_server"), "USUBJID")
   )
   app_filtered_dataset_list <- get_filtered_dataset_list(dataset_list, filter_info[["result"]][["filter_info"]])
 

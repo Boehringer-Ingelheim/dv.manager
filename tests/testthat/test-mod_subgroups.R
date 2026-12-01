@@ -31,12 +31,13 @@ local({
     )
     args <- list(
       id = "sg",
-      selected_dataset_list = shiny::reactive(dataset_list),
+      dataset_list = dataset_list,
+      subgroups = existing_subgroups,
+      incorrect_subgroups = character(0),
       subject_filter_dataset_name = "adsl",
       filter_key_var = "USUBJID"
     )
     shiny::testServer(mod_subgroup_server, args = args, {
-      subgroups(existing_subgroups)
       session$setInputs(
         `filter-filter_state_json_input` = subgroup_filter_json,
         subgroup_cat_num = "2",
@@ -46,7 +47,7 @@ local({
         label_others = "other"
       )
       session$setInputs(add_subgroup = 1)
-      out$subgroups <- names(subgroups())
+      out$subgroups <- names(draft_subgroups())
     })
     as.list(out)
   }
@@ -75,10 +76,11 @@ local({
     "a subgroup that cannot be applied is refused with its own error" |>
       vdoc[["add_spec"]](specs$SUBGROUPS$SUBGROUP_CREATION),
     {
+      # The filter of the new subgroup is on a variable the data does not have
       res <- add_subgroup(list(old = two_category_subgroup("AGE")), range_json("MISSING", 0, 30))
       expect_identical(res[["subgroups"]], "old")
       expect_length(res[["notifications"]], 1)
-      expect_match(res[["notifications"]], "Skipping subgroup: `new`", fixed = TRUE)
+      expect_match(res[["notifications"]], "does not contain col `MISSING`", fixed = TRUE)
     }
   )
 

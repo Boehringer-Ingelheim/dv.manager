@@ -170,7 +170,7 @@ test_that(
       enable_subgroup = FALSE
     )
 
-    testServer(app_server_test(testing_options), {
+    shiny::testServer(app_server_test(testing_options), {
       expect_equal(module_output[["mod_1"]], 1)
     })
   }
@@ -329,12 +329,9 @@ test_that(
         }
       )
 
-    datasets <- list(
-      DS1 = domain_list,
-      DS2 = domain_list
-    )
-
-    attr(datasets[["DS2"]][["a"]], "meta") <- list(mtime = NULL)
+    # The session loads the first dataset list
+    datasets <- list(DS1 = domain_list)
+    attr(datasets[["DS1"]][["a"]], "meta") <- list(mtime = NULL)
 
     module_info <- resolve_module_list(list())
     afmm_static <- list(
@@ -354,9 +351,6 @@ test_that(
     withr::local_locale(.new = list("LC_TIME" = "en_US.UTF-8"))
 
     shiny::testServer(app_server_test(testing_options), {
-      session$setInputs(!!ID$DATASET_LIST_SELECTOR := "DS1")
-      expect_equal(output$dataset_date, "Dataset date: 2021-Jan-13 (UTC)")
-      session$setInputs(!!ID$DATASET_LIST_SELECTOR := "DS2")
       expect_equal(output$dataset_date, "Dataset date: Date unavailable")
     }) |>
       expect_warning(regexp = "a has no date. no meta attribute or no mtime entry")
@@ -495,10 +489,12 @@ test_that("afmm exposes only the public ODG variable names to modules", {
     expect_identical(
       unclass(afmm_static[["odg"]][["id"]]),
       list(
-        SELECTED_DATASET_LIST = "selected_dataset_list",
-        UNFILTERED_DATASET_LIST = "unfiltered_dataset_list",
-        FILTERED_DATASET_LIST = "filtered_dataset_list",
-        UNFILTERED_INFO_DATASET_LIST = "unfiltered_dataset_list_with_filter_info"
+        FILTER_KEY = "odg_filter_key",
+        DATASET_LIST = "odg_dataset_list",
+        FILTER_JSON = "odg_filter_json",
+        FILTER_INFO = "odg_filter_info",
+        UNFILTERED_INFO_DATASET_LIST = "odg_unfiltered_dataset_list_with_filter_info",
+        FILTERED_DATASET_LIST = "odg_filtered_dataset_list"
       )
     )
   })

@@ -31,9 +31,9 @@
       local({
         in_app_hash <- c(a = "4c5be99243505147", b = "e3d711106256114f")
         not_found <- "Dataset not found"
-        for (name in union(names(selected_dataset_list), names(in_app_hash))) {
-          hash <- if (name %in% names(selected_dataset_list)) {
-            digest::digest(selected_dataset_list[[name]], algo = "xxhash64")
+        for (name in union(names(odg_dataset_list), names(in_app_hash))) {
+          hash <- if (name %in% names(odg_dataset_list)) {
+            digest::digest(odg_dataset_list[[name]], algo = "xxhash64")
           } else {
             not_found
           }
@@ -53,7 +53,8 @@
       })
       ```
       
-      These hashes are calculated while generating the output documentation and checked against those in the **Hardcoded Data hash** section. Any mismatch is highlighted.
+      These hashes are calculated while generating the output documentation and checked against those in the
+      **Hardcoded Data hash** section. Any mismatch is highlighted.
 
 # build_dynamic_hash_section handles zero datasets
 
@@ -66,9 +67,9 @@
       local({
         in_app_hash <- character(0)
         not_found <- "Dataset not found"
-        for (name in union(names(selected_dataset_list), names(in_app_hash))) {
-          hash <- if (name %in% names(selected_dataset_list)) {
-            digest::digest(selected_dataset_list[[name]], algo = "xxhash64")
+        for (name in union(names(odg_dataset_list), names(in_app_hash))) {
+          hash <- if (name %in% names(odg_dataset_list)) {
+            digest::digest(odg_dataset_list[[name]], algo = "xxhash64")
           } else {
             not_found
           }
@@ -88,7 +89,8 @@
       })
       ```
       
-      These hashes are calculated while generating the output documentation and checked against those in the **Hardcoded Data hash** section. Any mismatch is highlighted.
+      These hashes are calculated while generating the output documentation and checked against those in the
+      **Hardcoded Data hash** section. Any mismatch is highlighted.
 
 # the dynamic hash chunk highlights changed datasets and those only one side has
 
@@ -140,20 +142,21 @@
     Code
       cat(build_date_section())
     Output
+      
       ## Data Modification Dates:
       
        **Date range**:
       
-      `r dv.manager::format_date_range(attr(unfiltered_dataset_list, "date_range"))`
+      `r dv.manager::format_date_range(attr(odg_dataset_list, "date_range"))`
       
       ```{r odg-data_modification_dates, echo = FALSE, results='asis'}
       local({
-        for (idx in seq_along(selected_dataset_list)) {
-          mtime <- attr(selected_dataset_list[[idx]], "meta")[["mtime"]]
+        for (idx in seq_along(odg_dataset_list)) {
+          mtime <- attr(odg_dataset_list[[idx]], "meta")[["mtime"]]
           mtime <- if (is.null(mtime)) "Time not available" else format(mtime)
           cat(sprintf(
             "\n\n **name**: `%s` **modification time**: %s",
-            names(selected_dataset_list)[[idx]],
+            names(odg_dataset_list)[[idx]],
             mtime
           ))
         }
@@ -172,29 +175,33 @@
       \begin{verbatim}
       
       ```{r odg-filter_odg_txt, echo = FALSE, results='asis'}
-      
-      filter_odg <- dv.manager::txt_tree_from_filter_info(unfiltered_dataset_list_with_filter_info)
-      cat(filter_odg[["txt"]])
-      
+      odg_filter_odg <- dv.manager::txt_tree_from_filter_info(
+        odg_dataset_list,
+        odg_filter_info[["result"]][["filter_info"]],
+        odg_filter_json
+      )
+      cat(odg_filter_odg[["txt"]])
       ```
       
       \end{verbatim}
       
-      An explicit call to the filter and parameters used can be found in the code that accompanies this output documentation. Range bounds marked (rounded) are printed with 15 significant digits, the filter applies their exact value. Check the code in the Rmd to see the exact value applied.
+      An explicit call to the filter and parameters used can be found in the code that accompanies this output
+      documentation. Range bounds marked (rounded) are printed with 15 significant digits, the filter applies their
+      exact value. Check the code in the Rmd to see the exact value applied.
 
 # build_filter_reference_section wraps the filter reference code so pandoc does not read it as markdown
 
     Code
       cat(build_filter_reference_section())
     Output
+      
       # Filter references:
       
       ```{=latex}
       
       ```{r odg-filter_odg_reference_list, echo = FALSE, results='asis'}
-      
       local({
-        references <- filter_odg[["references"]]
+        references <- odg_filter_odg[["references"]]
         if (length(references) == 0) {
           cat("No references found")
         } else {
@@ -211,7 +218,6 @@
           cat(sprintf("\\begin{flushleft}\n%s\n\\end{flushleft}", paste(entries, collapse = "\n\n")))
         }
       })
-      
       ```
       
       ```

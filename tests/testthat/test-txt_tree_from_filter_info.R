@@ -19,27 +19,23 @@ local({
 
   udl <- set_lbls(udl, stats::setNames(paste0(names(udl), "_label"), names(udl)))
 
-  unfiltered_dataset_list_with_filter_info <- list(
-    unfiltered_dataset_list = udl,
-    filter_info = list(
-      df1 = list(mask = c(TRUE, TRUE)),
-      df2 = list(mask = c(TRUE, FALSE))
-    ),
-    dataset_list_filter = list(
-      parsed = list(
-        filters = list()
-      )
-    )
+  filter_info <- list(
+    df1 = list(mask = c(TRUE, TRUE)),
+    df2 = list(mask = c(TRUE, FALSE))
   )
 
+  # `filters` sent as the filter sends its state, with 17 significant digits so range bounds read back exactly
+  txt_tree <- function(filters) {
+    json_filter <- jsonlite::toJSON(list(filters = filters), auto_unbox = TRUE, digits = I(17))
+    txt_tree_from_filter_info(udl, filter_info, json_filter)
+  }
+
   test_that("txt_tree_from_filter_info works with an empty filter", {
-    udlwfi <- unfiltered_dataset_list_with_filter_info
-    expect_snapshot(txt_tree_from_filter_info(udlwfi))
+    expect_snapshot(txt_tree(list()))
   })
 
   test_that("txt_tree_from_filter_info works with all actions", {
-    udlwfi <- unfiltered_dataset_list_with_filter_info
-    udlwfi[["dataset_list_filter"]][["parsed"]][["filters"]] <- list(
+    filters <- list(
       "subject_filter" = list(
         children = list(
           list(
@@ -142,14 +138,13 @@ local({
         )
       )
     )
-    expect_snapshot(txt_tree_from_filter_info(udlwfi)[["txt"]])
-    expect_snapshot(txt_tree_from_filter_info(udlwfi)[["txt"]] |> message())
-    expect_identical(txt_tree_from_filter_info(udlwfi)[["references"]], list(letters, letters))
+    expect_snapshot(txt_tree(filters)[["txt"]])
+    expect_snapshot(txt_tree(filters)[["txt"]] |> message())
+    expect_identical(txt_tree(filters)[["references"]], list(letters, letters))
   })
 
   test_that("txt_tree_from_filter_info indents a childless group as a single line", {
-    udlwfi <- unfiltered_dataset_list_with_filter_info
-    udlwfi[["dataset_list_filter"]][["parsed"]][["filters"]] <- list(
+    filters <- list(
       subject_filter = list(
         children = list(
           list(
@@ -164,20 +159,19 @@ local({
         )
       )
     )
-    expect_snapshot(txt_tree_from_filter_info(udlwfi)[["txt"]] |> message())
+    expect_snapshot(txt_tree(filters)[["txt"]] |> message())
   })
 
   test_that("txt_tree_from_filter_info marks the range bounds it can only print rounded", {
     range_txt <- function(min, max) {
-      udlwfi <- unfiltered_dataset_list_with_filter_info
-      udlwfi[["dataset_list_filter"]][["parsed"]][["filters"]] <- list(
+      filters <- list(
         subject_filter = list(
           children = list(
             list(kind = "filter", operation = "select_range", dataset = "df1", variable = "a", min = min, max = max)
           )
         )
       )
-      txt_tree_from_filter_info(udlwfi)[["txt"]]
+      txt_tree(filters)[["txt"]]
     }
 
     # Printed with 15 significant digits: 59.999999999999993 shows as 60, which the filter does not include

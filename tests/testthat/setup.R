@@ -78,3 +78,35 @@ start_app_driver <- function(expr, defer = TRUE) {
 ..switch_to_module <- function(tab_id, app) {
   app$run_js(sprintf("dv_tab.set_tab_by_tab_id('%s', '%s')", tab_id, ID$NAV_HEADER))
 }
+
+# A `shiny::testServer()` session restored from a bookmark of `input`, named by input ids without the session
+# namespace. A session loads its dataset list from the bookmark, so this is how a test starts on another one
+restored_session <- function(input) {
+  session <- shiny::MockShinySession$new()
+  names(input) <- session$ns(names(input))
+  session$restoreContext <- list(asList = function() list(input = input, values = list()))
+  session
+}
+
+# The URL the bookmark dialog offers to open (picking another dataset list or applying subgroups), `NULL` if it does
+# not show
+..bookmark_dialog_url <- function(app) {
+  get_url <- function() app$get_js("document.querySelector('.modal-dialog button[data-url]')?.dataset.url ?? null")
+  url <- get_url()
+  tries <- 10
+  while (is.null(url) && tries > 0) {
+    tries <- tries - 1
+    Sys.sleep(1)
+    url <- get_url()
+  }
+  url
+}
+
+# Opens the bookmark the dialog offers in a new app driver, as its "open here" button would
+..open_bookmark_dialog <- function(app) {
+  url <- ..bookmark_dialog_url(app)
+  testthat::expect_type(url, "character")
+  bookmark_app <- shinytest2::AppDriver$new(url)
+  bookmark_app$wait_for_idle()
+  bookmark_app
+}
