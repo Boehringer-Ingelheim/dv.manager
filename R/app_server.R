@@ -344,7 +344,8 @@ app_server_ <- function(input, output, session, opts) {
         log_warn(
           "You are using afmm[['filter_metadata']][['output']]. This is not a public element and it may disappear or be modified without notice"
         )
-        filter_info()
+        # `list(parsed, raw)`, or `NA_character_` before the filter sends its state
+        r_filter_from_json_filter(json_filter(), ns(ID$FILTER))
       })
     )
   )
