@@ -659,7 +659,7 @@ app_server_ <- function(input, output, session, opts) {
 #' The ODG document builds its variable of the same name with it.
 #'
 #' @param unfiltered_dataset_list `[list]` Dataset list with the subgroups, before the filter.
-#' @param filter_info `[list]` `result$filter_info` of `combine_filter_info()`.
+#' @param filter_info `[list]` `result$filter_info` of `filter_info_from_json()`.
 #' @return `[list]` `unfiltered_dataset_list`, `filter_info` and `get_filtered_dataset`.
 #' @keywords internal
 #' @noRd
