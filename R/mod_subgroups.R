@@ -325,17 +325,19 @@ apply_subgroups <- (function(dataset_list, subject_filter_dataset_name, filter_k
 
         for (cat_idx in seq_along(cat_filters)) {
           # Others will be treated separately
-        category_label <- cat_labels[[cat_idx]]
-        category_filter <- cat_filters[[cat_idx]]
-        log_inform(sprintf("Adding category: %s", category_label))
+          category_label <- cat_labels[[cat_idx]]
+          category_filter <- cat_filters[[cat_idx]]
+          log_inform(sprintf("Adding category: %s", category_label))
 
-        parsed_category_filter <- deserialize_filter_state_from_client(category_filter)[["filters"]][["subject_filter"]]
+          parsed_category_filter <- deserialize_filter_state_from_client(category_filter)[["filters"]][[
+            "subject_filter"
+          ]]
 
-        # This should cover the case when it is not possible to apply the filter because the variable it is not
-        # available, this may happen when we switch datasets and a variable dissappears unlikely but possible, or
-        # between data updates
-        category_subjects <- tryCatch(
-          create_subject_filter_info(dataset_list, parsed_category_filter, filter_key_var)[["subjects"]],
+          # This should cover the case when it is not possible to apply the filter because the variable it is not
+          # available, this may happen when we switch datasets and a variable dissappears unlikely but possible, or
+          # between data updates
+          category_subjects <- tryCatch(
+            create_subject_filter_info(dataset_list, parsed_category_filter, filter_key_var)[["subjects"]],
             error = function(e) e
           )
           if (inherits(category_subjects, "error")) {
@@ -442,7 +444,7 @@ mod_subgroup_server <- function(
       )
     })
 
-    subgroup_filter <- new_filter_server(
+    json_filter <- new_filter_server(
       ID_SG$FILTER,
       dataset_list,
       skip_dataset_filters = TRUE
@@ -451,7 +453,7 @@ mod_subgroup_server <- function(
     observe_filter_row_count(
       ID_SG$FILTER,
       shiny::reactive({
-        filter_info <- filter_info_from_json(dataset_list, subgroup_filter(), filter_key_var)
+        filter_info <- filter_info_from_json(dataset_list, json_filter(), filter_key_var)
         shiny::req(!filter_info[["error_list"]]$any())
         filter_info[["result"]][["filter_info"]]
       })
@@ -593,7 +595,7 @@ mod_subgroup_server <- function(
     })
 
     shiny::observe({
-      subgroup_filter() # FIXME: We depend on this because redrawing the filter replaces the elements on the screen and removes the hidden property
+      json_filter() # FIXME: We depend on this because redrawing the filter replaces the elements on the screen and removes the hidden property
       # We don't want to redraw everytime we switch tabs an alternative to this strategy should be found (hovng)
       # The message sets the a property in the filter with hidden filters, hides and shows directly in the handler by applying the list. When
       # redrawing the property is consulted and the class is applied on draw.
@@ -629,17 +631,13 @@ mod_subgroup_server <- function(
       NULL
     }
 
-    # The filter state, once the filter has sent one that applies to `dataset_list`
-    get_ready_subgroup_filter_json <- function() {
-      json <- subgroup_filter()
-      filter_info <- filter_info_from_json(dataset_list, json, filter_key_var)
-      notify_and_early_out(!filter_info[["error_list"]]$any(), "Filter is not ready")
-      json
-    }
-
     shiny::observeEvent(input[[ID_SG$ASSIGN_BTN]], {
       idx <- as.integer(input[[ID_SG$ASSIGN_BTN]])
-      new_assignment <- get_ready_subgroup_filter_json()
+      new_assignment <- json_filter()
+      filter_errors <- filter_info_from_json(dataset_list, new_assignment, filter_key_var)[["error_list"]]
+      notify_and_early_out(!filter_errors$any_has_class(FC$ERRORS$FILTER_IS_NA$class), "Filter is not ready")
+      # A state that does not apply, e.g. restored from another dataset list, is refused with its own errors
+      notify_conditions_and_early_out(filter_errors$get_errors())
       current_assignments <- cat_assignments()
       current_assignments[[idx]] <- new_assignment
       cat_assignments(current_assignments)
@@ -668,7 +666,11 @@ mod_subgroup_server <- function(
 
       errors <- new_error_list()
       if (r_subgroup_cat_num == 2) {
-        json_subject_filter <- get_ready_subgroup_filter_json()
+        json_subject_filter <- json_filter()
+        filter_errors <- filter_info_from_json(dataset_list, json_subject_filter, filter_key_var)[["error_list"]]
+        notify_and_early_out(!filter_errors$any_has_class(FC$ERRORS$FILTER_IS_NA$class), "Filter is not ready")
+        # A state that does not apply, e.g. restored from another dataset list, is refused with its own errors
+        notify_conditions_and_early_out(filter_errors$get_errors())
 
         r_true_label <- if (checkmate::test_string(input[[get_cat_label_id(1)]], min.chars = 1)) {
           input[[get_cat_label_id(1)]]
