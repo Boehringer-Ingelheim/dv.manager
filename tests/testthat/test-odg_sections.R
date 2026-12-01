@@ -18,7 +18,7 @@ local({
       section,
       regexpr("(?s)```\\{r odg-dynamic_data_hash[^\n]*\n\\K.*?(?=\n```)", section, perl = TRUE)
     )
-    envir[["selected_dataset_list"]] <- dataset_list
+    envir[[ODG$VARNAME$DATASET_LIST]] <- dataset_list
     printed <- utils::capture.output(eval(parse(text = chunk), envir))
     paste(printed, collapse = "\n")
   }
@@ -56,7 +56,7 @@ local({
     envir <- new.env()
     section <- build_dynamic_hash_section_for(list(b = data.frame(y = 1)))
     run_dynamic_hash_chunk(section, dataset_list, envir)
-    expect_identical(ls(envir, all.names = TRUE), "selected_dataset_list")
+    expect_identical(ls(envir, all.names = TRUE), ODG$VARNAME$DATASET_LIST)
   })
 
   # Run the code of the section as the rendered document would, `envir` standing in for the document's environment
@@ -80,7 +80,7 @@ local({
       a = structure(data.frame(x = 1), meta = list(mtime = as.POSIXct("2026-01-01", tz = "UTC"))),
       b = structure(data.frame(x = 2), meta = list(mtime = as.POSIXct("2026-01-02", tz = "UTC")))
     ))
-    res <- run_date_section(list(selected_dataset_list = dataset_list, unfiltered_dataset_list = dataset_list))
+    res <- run_date_section(stats::setNames(list(dataset_list), ODG$VARNAME$DATASET_LIST))
     expect_identical(res[["date_range"]], "2026-Jan-01 (UTC) - 2026-Jan-02 (UTC)")
     expect_identical(
       res[["printed"]],
@@ -90,7 +90,7 @@ local({
 
   test_that("build_date_section shows the modification time as not available when meta is missing", {
     dataset_list <- add_date_range(list(a = data.frame(x = 1))) |> suppressWarnings()
-    res <- run_date_section(list(selected_dataset_list = dataset_list, unfiltered_dataset_list = dataset_list))
+    res <- run_date_section(stats::setNames(list(dataset_list), ODG$VARNAME$DATASET_LIST))
     expect_identical(res[["date_range"]], "Date unavailable")
     expect_identical(res[["printed"]], "**name**: `a` **modification time**: Time not available")
   })
@@ -112,7 +112,10 @@ local({
       regexpr("(?s)```\\{r odg-filter_odg_reference_list[^\n]*\n\\K.*?(?=\n```)", section, perl = TRUE)
     )
     printed <- utils::capture.output(
-      eval(parse(text = chunk), list(filter_odg = list(txt = "", references = list())))
+      eval(
+        parse(text = chunk),
+        stats::setNames(list(list(txt = "", references = list())), ODG$VARNAME$FILTER_TXT_TREE_)
+      )
     )
     expect_identical(printed, "No references found")
   })

@@ -100,6 +100,24 @@ local({
     app$wait_for_idle()
   }
 
+  # Applying the subgroups bookmarks the app with them, the session opened from that bookmark has them
+  apply_subgroups_and_open <- function(app) {
+    app$run_js("[...document.querySelectorAll('button')].find(el => el.textContent.trim() === 'Apply changes').click()")
+    app$wait_for_idle()
+    applied_app <- ..open_bookmark_dialog(app)
+    withr::defer(applied_app$stop(), envir = parent.frame())
+    applied_app
+  }
+
+  # The session opened from the bookmark that picking `dataset_list_name` offers
+  switch_dataset_list_and_open <- function(app, dataset_list_name) {
+    app$set_inputs(!!ID$DATASET_LIST_SELECTOR := dataset_list_name)
+    app$wait_for_idle()
+    switched_app <- ..open_bookmark_dialog(app)
+    withr::defer(switched_app$stop(), envir = parent.frame())
+    switched_app
+  }
+
   get_exported_values <- function(app, dataset_name) {
     subgroups <- shiny::isolate(app$get_value(export = "subgroup-subgroups")())
 
@@ -166,8 +184,10 @@ local({
     }
   )
 
-  if (is.null(app)) {
-    skip("App could not be initialized")
+  if (is.null(root_app)) {
+    # `start_app_driver()` starts no app when the shiny tests are skipped
+    skip_if_not_running_shiny_tests()
+    stop("App could not be initialized")
   }
 
   test_that(
@@ -205,8 +225,9 @@ local({
 
       app$click(selector = "#subgroup-add_subgroup")
       app$wait_for_idle()
+      applied_app <- apply_subgroups_and_open(app)
 
-      exported <- get_exported_values(app, subgroup[["dataset"]])
+      exported <- get_exported_values(applied_app, subgroup[["dataset"]])
       dataset <- exported[["dataset"]]
 
       expect_true(subgroup[["name"]] %in% names(dataset))
@@ -259,8 +280,9 @@ local({
 
       app$click(selector = "#subgroup-add_subgroup")
       app$wait_for_idle()
+      applied_app <- apply_subgroups_and_open(app)
 
-      exported <- get_exported_values(app, subgroup[["dataset"]])
+      exported <- get_exported_values(applied_app, subgroup[["dataset"]])
       dataset <- exported[["dataset"]]
 
       expect_true(subgroup[["name"]] %in% names(dataset))
@@ -471,18 +493,13 @@ local({
 
       app$click(selector = "#subgroup-add_subgroup")
       app$wait_for_idle()
+      bookmark_app <- apply_subgroups_and_open(app)
 
-      app_subgroups <- get_exported_values(app, subgroup[["dataset"]])[["subgroups"]]
-
-      bmk_url <- app$get_js("window.location.href")
-      bookmark_app <- suppressWarnings(shinytest2::AppDriver$new(bmk_url))
-      on.exit(app$stop(), add = TRUE, after = FALSE)
-      bookmark_app$wait_for_idle()
-
-      bmk_exported <- get_exported_values(app, subgroup[["dataset"]])
+      bmk_exported <- get_exported_values(bookmark_app, subgroup[["dataset"]])
       bmk_dataset <- bmk_exported[["dataset"]]
 
       expect_true(subgroup[["name"]] %in% names(bmk_dataset))
+      expect_identical(names(bmk_exported[["subgroups"]]), subgroup[["name"]])
     }
   )
 
@@ -518,10 +535,10 @@ local({
 
       app$click(selector = "#subgroup-add_subgroup")
       app$wait_for_idle()
+      applied_app <- apply_subgroups_and_open(app)
+      list2_app <- switch_dataset_list_and_open(applied_app, "list2")
 
-      app$set_inputs(!!ID$DATASET_LIST_SELECTOR := "list2")
-
-      exported <- get_exported_values(app, subgroup[["dataset"]])
+      exported <- get_exported_values(list2_app, subgroup[["dataset"]])
       dataset <- exported[["dataset"]]
       expect_true(subgroup[["name"]] %in% names(dataset))
     }
@@ -559,14 +576,18 @@ local({
 
       app$click(selector = "#subgroup-add_subgroup")
       app$wait_for_idle()
+      applied_app <- apply_subgroups_and_open(app)
+      # `var2` is not in the `dataset1` of `list2`
+      list2_app <- switch_dataset_list_and_open(applied_app, "list2")
 
-      app$set_inputs(!!ID$DATASET_LIST_SELECTOR := "list2")
-
-      exported <- get_exported_values(app, subgroup[["dataset"]])
+      exported <- get_exported_values(list2_app, subgroup[["dataset"]])
       dataset <- exported[["dataset"]]
       expect_false(subgroup[["name"]] %in% names(dataset))
 
-      expect_match(app$get_html("#subgroup-subgroups > div > span"), "bg-danger", fixed = TRUE)
+      # The pills render once the subgroup tab is open
+      list2_app$click(selector = "a[data-value='Subgroup']")
+      list2_app$wait_for_idle()
+      expect_match(list2_app$get_html("#subgroup-subgroups > div > span"), "bg-danger", fixed = TRUE)
     }
   )
 

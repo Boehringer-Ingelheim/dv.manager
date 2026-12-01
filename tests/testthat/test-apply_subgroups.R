@@ -84,8 +84,8 @@ local({
     # As `app_server_()` applies the subgroups at the start of the session and then the filter
     res_apply_subgroups <- apply_subgroups(app_selected_dataset_list, "adsl", "USUBJID", subgroups)
     app_dataset_list <- res_apply_subgroups[["result"]][["dataset_list"]]
-    filter_info <- combine_filter_info(
-      get_filter_info(app_dataset_list, r_filter_from_json_filter(empty_filter, "main_server"), "USUBJID")
+    filter_info <- merge_filter_info(
+      get_filter_info_sep(app_dataset_list, r_filter_from_json_filter(empty_filter, "main_server"), "USUBJID")
     )
 
     code <- build_odg_data_code(
