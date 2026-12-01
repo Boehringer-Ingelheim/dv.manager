@@ -50,8 +50,8 @@ get_date_range <- function(x) {
     }
   )
 
-  if (length(without_attr) > 0) {
-    # If there is no date in any of the data tables
+  if (length(without_attr) > 0 || length(with_attr) == 0) {
+    # If any data table has no date, or there are no data tables
     date_range <- c(NA, NA)
   } else {
     # Date lists are weird to work with, we need as a vector of dates to apply min and max below
