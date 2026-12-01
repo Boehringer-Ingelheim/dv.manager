@@ -212,7 +212,7 @@ check_reload_period <- function(reload_period) {
   reload_period
 }
 
-check_set_filter_info <- function(filter_default_state) {
+check_set_filter_default_state <- function(filter_default_state) {
   if (!is.null(filter_default_state)) {
     if (file.exists(filter_default_state)) {
       msg <- paste("Loading filter state from file", filter_default_state)
@@ -226,7 +226,7 @@ check_set_filter_info <- function(filter_default_state) {
     }
   }
 
-  list(filter_default_state = filter_default_state)
+  filter_default_state
 }
 
 check_set_subgroup_info <- function(enable_subgroup) {

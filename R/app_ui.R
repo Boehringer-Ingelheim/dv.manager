@@ -28,9 +28,8 @@ app_ui <- function(request_id) {
   dataset_lists <- get_config("afmm_static")[["data"]]
   module_info <- get_config("module_info")
   subject_filter_dataset_name <- get_config("filter_dataset_name")
-  filter_info <- get_config("filter_info")
 
-  filter_default_state <- filter_info[["filter_default_state"]]
+  filter_default_state <- get_config("filter_default_state")
   enable_subgroup <- get_config("subgroup")[["enable"]]
 
   log_inform(sprintf("Available modules (N): %d", length(module_info[["ui"]])))

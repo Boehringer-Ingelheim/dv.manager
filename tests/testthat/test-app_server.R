@@ -28,7 +28,6 @@ test_that(
       filter_dataset_name = "a",
       module_info = module_info,
       filter_key = "mpg",
-      filter_info = list(filter_default_state = NULL),
       enable_subgroup = FALSE
     )
 
@@ -68,7 +67,6 @@ test_that(
       filter_dataset_name = "a",
       module_info = module_info,
       filter_key = "mpg",
-      filter_info = list(filter_default_state = NULL),
       enable_subgroup = FALSE
     )
 
@@ -105,7 +103,6 @@ test_that(
     testing_options <- list(
       afmm_static = afmm_static,
       module_info = module_info,
-      filter_info = list(filter_default_state = NULL),
       enable_subgroup = FALSE
     )
 
@@ -135,7 +132,6 @@ test_that(
       filter_dataset_name = "a",
       module_info = module_info,
       filter_key = "mpg",
-      filter_info = list(filter_default_state = NULL),
       enable_subgroup = FALSE
     )
 
@@ -166,7 +162,6 @@ test_that(
       filter_dataset_name = NULL,
       module_info = module_info,
       filter_key = NULL,
-      filter_info = list(filter_default_state = NULL),
       enable_subgroup = FALSE
     )
 
@@ -196,7 +191,6 @@ test_that(
       afmm_static = afmm_static,
       module_info = module_info,
       filter_key = NULL,
-      filter_info = list(filter_default_state = NULL),
       enable_subgroup = FALSE
     )
     shiny::testServer(app_server_test(testing_options), {}) |>
@@ -245,7 +239,6 @@ test_that(
       filter_dataset_name = "a",
       module_info = module_info,
       filter_key = "mpg",
-      filter_info = list(filter_default_state = NULL),
       enable_subgroup = FALSE
     )
 
@@ -295,7 +288,6 @@ test_that(
       filter_dataset_name = "a",
       module_info = module_info,
       filter_key = "mpg",
-      filter_info = list(filter_default_state = NULL),
       enable_subgroup = FALSE
     )
 
@@ -344,7 +336,6 @@ test_that(
       filter_dataset_name = "a",
       module_info = module_info,
       filter_key = "mpg",
-      filter_info = list(filter_default_state = NULL),
       enable_subgroup = FALSE
     )
 
@@ -386,7 +377,6 @@ test_that(
       module_info = module_info,
       filter_key = "mpg",
       reload_period = lubridate::duration(1, "seconds"),
-      filter_info = list(filter_default_state = NULL),
       enable_subgroup = FALSE
     )
     withr::with_dir(tempdir(), {
@@ -415,7 +405,6 @@ test_that("app_server_ errors when a module has ODG elements unnamed or repeated
     list(
       afmm_static = list(data = list(), module_names = module_info[["module_name"]]),
       module_info = module_info,
-      filter_info = list(filter_default_state = NULL),
       enable_subgroup = FALSE,
       enable_odg = TRUE
     )
@@ -438,7 +427,6 @@ test_that("app_server_ errors when two ODG elements end up with the same chunk l
     list(
       afmm_static = list(data = list(), module_names = module_info[["module_name"]]),
       module_info = module_info,
-      filter_info = list(filter_default_state = NULL),
       enable_subgroup = FALSE,
       enable_odg = TRUE
     )
@@ -479,7 +467,6 @@ test_that("afmm exposes only the public ODG variable names to modules", {
   testing_options <- list(
     afmm_static = list(data = list(), module_names = module_info[["module_name"]]),
     module_info = module_info,
-    filter_info = list(filter_default_state = NULL),
     enable_subgroup = FALSE,
     enable_odg = TRUE
   )

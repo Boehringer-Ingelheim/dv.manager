@@ -91,7 +91,6 @@ local({
     filter_dataset_name = "mpg",
     module_info = module_info,
     filter_key = "car",
-    filter_info = list(filter_default_state = NULL),
     enable_subgroup = FALSE
   )
 
@@ -280,7 +279,6 @@ local({
         filter_dataset_name = "mpg",
         module_list = module_info,
         filter_key = "car",
-        filter_info = list(filter_default_state = NULL),
         enable_subgroup = FALSE
       )
 

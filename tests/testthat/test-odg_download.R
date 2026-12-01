@@ -19,7 +19,6 @@ local({
       filter_dataset_name = "adsl",
       module_info = module_info,
       filter_key = "USUBJID",
-      filter_info = list(filter_default_state = NULL),
       enable_subgroup = FALSE,
       enable_odg = TRUE
     )

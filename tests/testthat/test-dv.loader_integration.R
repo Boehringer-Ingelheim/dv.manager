@@ -70,7 +70,6 @@ test_that("integration with dv.loader;
     filter_dataset_name = "mpg",
     module_info = module_info,
     filter_key = "car",
-    filter_info = list(filter_default_state = NULL),
     enable_subgroup = FALSE
   )
 

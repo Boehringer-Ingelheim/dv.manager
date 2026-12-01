@@ -57,7 +57,6 @@ test_that(
       filter_dataset_name = "a",
       filter_key = "A",
       module_info = module_info,
-      filter_info = list(filter_default_state = NULL),
       enable_subgroup = FALSE
     )
 
@@ -122,7 +121,6 @@ test_that(
       filter_dataset_name = "a",
       filter_key = "A",
       module_info = module_info,
-      filter_info = list(filter_default_state = NULL),
       enable_subgroup = FALSE
     )
 
@@ -229,7 +227,6 @@ test_that(
       filter_dataset_name = "a",
       filter_key = "A",
       module_info = module_info,
-      filter_info = list(filter_default_state = NULL),
       enable_subgroup = FALSE
     )
 

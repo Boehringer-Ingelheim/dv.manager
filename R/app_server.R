@@ -6,7 +6,6 @@ app_server <- function(input = NULL, output = NULL, session = NULL) {
     "filter_key" = get_config("filter_key"),
     "startup_msg" = get_config("startup_msg"),
     "reload_period" = get_config("reload_period"),
-    "filter_info" = get_config("filter_info"),
     "enable_subgroup" = get_config("subgroup")[["enable"]],
     "enable_odg" = get_config("odg")[["enable"]],
     "onBookmarked" = function(...) shiny::onBookmarked(...)
@@ -23,7 +22,6 @@ app_server_module <- function(id) {
     "filter_key" = get_config("filter_key"),
     "startup_msg" = get_config("startup_msg"),
     "reload_period" = get_config("reload_period"),
-    "filter_info" = get_config("filter_info"),
     "enable_subgroup" = get_config("subgroup")[["enable"]],
     "enable_odg" = get_config("odg")[["enable"]]
   )
@@ -53,7 +51,6 @@ app_server_ <- function(input, output, session, opts) {
   filter_key_var <- opts[["filter_key"]]
   startup_msg <- opts[["startup_msg"]]
   reload_period <- opts[["reload_period"]]
-  filter_info <- opts[["filter_info"]]
   enable_subgroup <- opts[["enable_subgroup"]]
 
   onBookmarked <- opts[["onBookmarked"]]

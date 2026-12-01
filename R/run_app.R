@@ -166,7 +166,7 @@ run_app <- function(
   config[["startup_msg"]] <- check_startup_msg(startup_msg)
   config[["title"]] <- title
   config[["reload_period"]] <- get_reload_period(check_reload_period(reload_period))
-  config[["filter_info"]] <- check_set_filter_info(filter_default_state)
+  config[["filter_default_state"]] <- check_set_filter_default_state(filter_default_state)
   config[["subgroup"]] <- check_set_subgroup_info(enable_subgroup)
   config[["odg"]] <- check_set_odg(enable_odg)
 
