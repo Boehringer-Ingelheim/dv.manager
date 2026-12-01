@@ -646,7 +646,7 @@ build_odg_data_code <- function(
       FILTERED_DATASET_LIST_VAR = ODG$VARNAME$FILTERED_DATASET_LIST,
       FILTER_KEY = deparse1(filter_key_var),
       DATASET_LIST_NAME = deparse1(dataset_list_name),
-      DATASET_LIST_FN = paste(deparse(load_fn), collapse = "\n"),
+      DATASET_LIST_FN = deparse1(load_fn, collapse = "\n"),
       SUBJECT_FILTER_DATASET_NAME = deparse1(subject_filter_dataset_name),
       SUBGROUPS = deparse1(subgroups),
       INCORRECT_SUBGROUPS = deparse1(incorrect_subgroups),
