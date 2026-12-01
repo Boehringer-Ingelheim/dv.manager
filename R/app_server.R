@@ -33,8 +33,10 @@ app_server_module <- function(id) {
 app_server_ <- function(input, output, session, opts) {
   ns <- session[["ns"]]
 
-  bmk_input <- session$restoreContext$asList()$input
-  bmk_values <- session$restoreContext$asList()$values
+  # `shiny::testServer()` sessions have no restore context
+  bmk <- if (is.null(session$restoreContext)) list() else session$restoreContext$asList()
+  bmk_input <- bmk[["input"]]
+  bmk_values <- bmk[["values"]]
 
   ..t$add_period("app_server_", TRUE)
   on.exit(..t$add_period("app_server_", FALSE), add = TRUE)
