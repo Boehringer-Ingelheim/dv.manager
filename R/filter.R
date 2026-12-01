@@ -980,18 +980,82 @@ filter_info_from_json <- function(dataset_list, json_filter, filter_key_var) {
   merge_filter_info(r_filter_info_sep)
 }
 
+#' Check compatibility of a filter state with current `dataset_list`
+#'
+#' @param json_filter JSON filter state
+#' @param dataset_list dataset_list
+#' @param filter_key_var
+#' @return A character vector with the problems found, empty if the state is correct.
+#' @details dataset_list name inside the filter is irrelevant
+#' @keywords internal
+#' @noRd
+check_filter_state <- function(json_filter, dataset_list, filter_key_var) {
+  # Before parsing, `jsonlite::fromJSON()` reads a string that is not JSON as a file path or URL
+  if (!checkmate::test_string(json_filter) || !isTRUE(jsonlite::validate(json_filter))) {
+    return("It is not valid JSON.")
+  }
+
+  r_filter <- r_filter_from_json_filter(json_filter, "check_filter_state")
+  if (isTRUE(is.na(r_filter[["parsed"]]))) {
+    return(character(0))
+  }
+
+  if (!isTRUE(from_filter_validate(json_filter))) {
+    return("It is not a filter state.")
+  }
+
+  dataset_list_name <- attr(dataset_list, "dataset_list_name")
+  if (is.null(dataset_list_name)) {
+    return("The app has no data to filter.")
+  }
+
+  r_filter[["parsed"]][["dataset_list_name"]] <- dataset_list_name
+  get_filter_info_sep(dataset_list, r_filter, filter_key_var)[["error_list"]]$get_messages()
+}
+
+#' Check saved stastes
+#'
+#' @param saved_states list with the label of the filters as names and the JSON as value
+#' @inheritParams check_filter_state
+#' @return `[list]` `saved_states`: saved states kept and `problems`: `[character]` reasons for removal
+#' @keywords internal
+#' @noRd
+check_saved_filter_states <- function(saved_states, dataset_list, filter_key_var) {
+  saved_states <- saved_states %||% stats::setNames(list(), character(0))
+  assert(
+    checkmate::test_list(saved_states, names = "unique") &&
+      all(vapply(saved_states, checkmate::test_string, logical(1))),
+    "Saved filter states must be filter state JSON strings named by their saved name"
+  )
+
+  problems <- character(0)
+  keep <- logical(length(saved_states))
+  for (idx in seq_along(saved_states)) {
+    state_problems <- check_filter_state(saved_states[[idx]], dataset_list, filter_key_var)
+    keep[[idx]] <- length(state_problems) == 0
+    if (!keep[[idx]]) {
+      name <- names(saved_states)[[idx]]
+      problems <- c(
+        problems,
+        sprintf("The saved filter `%s` was removed. %s", name, paste(state_problems, collapse = " "))
+      )
+    }
+  }
+
+  list(saved_states = saved_states[keep], problems = problems)
+}
+
 new_filter_server <- function(
   id,
   dataset_list,
+  filter_key_var,
   skip_dataset_filters = FALSE,
   state = NULL,
   saved_states = NULL
 ) {
   # JSONify null
   state <- state %||% "null"
-  saved_states <- saved_states %||% "null"
   check_parsable_json_input(state)
-  check_parsable_json_input(saved_states)
 
   mod <- function(input, output, session) {
     shiny::setBookmarkExclude(
@@ -1017,12 +1081,40 @@ new_filter_server <- function(
 
       # `shiny::testServer()` sessions have no restore context
       bmk_input <- if (is.null(session$restoreContext)) list() else session$restoreContext$asList()[["input"]]
-      filter_bookmark <- bmk_input[[ns(ID$FILTER_STATE_JSON_INPUT)]] %||% state
-      saved_states_bookmark <- bmk_input[[ns(ID$SAVED_FILTER_STATE_JSON_MSG_INPUT)]] %||% saved_states
+
+      # Bookmarks may not correspond to currently loaded dataset
+      problems <- character(0)
+
+      # The first correct one of the bookmarked state and the default state, else no filter
+      initial_filter <- "null"
+      candidate_states <- list(bookmarked = bmk_input[[ns(ID$FILTER_STATE_JSON_INPUT)]], default = state)
+      for (kind in names(candidate_states)[!vapply(candidate_states, is.null, logical(1))]) {
+        state_problems <- check_filter_state(candidate_states[[kind]], dataset_list, filter_key_var)
+        if (length(state_problems) == 0) {
+          initial_filter <- candidate_states[[kind]]
+          break
+        }
+        state_problems <- paste(state_problems, collapse = " ")
+        problems <- c(problems, sprintf("The %s filter was not loaded. %s", kind, state_problems))
+      }
+
+      checked_saved_states <- check_saved_filter_states(
+        bmk_input[[ns(ID$SAVED_FILTER_STATE_JSON_MSG_INPUT)]] %||% saved_states,
+        dataset_list,
+        filter_key_var
+      )
+      saved_states_bookmark <- checked_saved_states[["saved_states"]]
+      problems <- c(problems, checked_saved_states[["problems"]])
+
+      if (length(problems) > 0) {
+        log_warn(paste(problems, collapse = "\n"))
+        shiny::showNotification(shiny::div(lapply(problems, shiny::p)), type = "warning", duration = NULL)
+      }
+
       filter_mode <- bmk_input[[ns(ID$FILTER_MODE_INPUT)]] %||% "Basic"
 
-      log_inform(paste("Loading state", filter_bookmark))
-      log_inform(paste("Loading saved states", saved_states_bookmark))
+      log_inform(paste("Loading state", initial_filter))
+      log_inform(paste("Loading saved states:", paste(names(saved_states_bookmark), collapse = ", ")))
 
       log_inform(paste0("Preparing init message for: ", ns_id))
       dataset_list_name <- attr(dataset_list, "dataset_list_name")
@@ -1033,7 +1125,7 @@ new_filter_server <- function(
         dataset_list_name = attr(dataset_list, "dataset_list_name"),
         dataset_lists_filter_data = serialize_filter_data_to_client_bin64(current_dataset_lists),
         skip_dataset_filters = skip_dataset_filters,
-        state = filter_bookmark,
+        state = initial_filter,
         saved_states = saved_states_bookmark,
         filter_mode = filter_mode
       )

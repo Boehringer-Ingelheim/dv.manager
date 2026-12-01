@@ -171,6 +171,7 @@ app_server_ <- function(input, output, session, opts) {
   json_filter <- new_filter_server(
     ID$FILTER,
     dataset_list,
+    filter_key_var,
     state = opts[["filter_default_state"]]
   )
 

@@ -447,6 +447,7 @@ mod_subgroup_server <- function(
     json_filter <- new_filter_server(
       ID_SG$FILTER,
       dataset_list,
+      filter_key_var,
       skip_dataset_filters = TRUE
     )
 

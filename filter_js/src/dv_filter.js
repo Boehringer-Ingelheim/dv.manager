@@ -2545,9 +2545,11 @@ const init = function (root_id, subject_dataset_name, filter_state_json_input_id
     }
   };
 
-  let send_saved_states = function(saved_states) {    
-    __logger(`Sending saved states: ${JSON.stringify(saved_states)} to ${saved_filter_state_json_msg_input_id}`);
-    Shiny.setInputValue(saved_filter_state_json_msg_input_id, JSON.stringify(saved_states), { priority: 'event' });
+  // {name1: "<filter state 1 JSON>", ...}: the server checks each state, and bookmarks it, as the filter wrote it
+  let send_saved_states = function(saved_states) {
+    let named_json_states = Object.fromEntries(saved_states.map(obj => [obj.name, JSON.stringify(obj.state)]));
+    __logger(`Sending saved states: ${JSON.stringify(named_json_states)} to ${saved_filter_state_json_msg_input_id}`);
+    Shiny.setInputValue(saved_filter_state_json_msg_input_id, named_json_states, { priority: 'event' });
   };
 
   save_button.addEventListener("click",  function(){    
@@ -2561,7 +2563,13 @@ const init = function (root_id, subject_dataset_name, filter_state_json_input_id
       name: state_name,
       state: get_filter_property(root_el, FC.PROPERTY.STATE)
     };
-    saved_states.push(to_be_saved_state);
+    // Names are the keys `send_saved_states()` sends, saving under a used name replaces that state
+    let same_name_idx = saved_states.findIndex(obj => obj.name === state_name);
+    if (same_name_idx === -1) {
+      saved_states.push(to_be_saved_state);
+    } else {
+      saved_states[same_name_idx] = to_be_saved_state;
+    }
     set_filter_property(root_el, FC.PROPERTY.SAVED_STATES, saved_states);
 
     render_saved_states(saved_states);
@@ -2658,14 +2666,15 @@ let baked_init_filter_data_and_state_handler = function(msg) {
     __logger(msg.state);
     __logger(`Initial saved states:`);
     __logger(msg.saved_states);
-    let saved_filter_states = JSON.parse(msg.saved_states);
+    // Named as `send_saved_states()` sends them
+    let saved_filter_states = Object.entries(msg.saved_states).map(([name, state]) => ({name: name, state: JSON.parse(state)}));
     let received_filter_mode = msg.filter_mode;
     if (received_filter_mode !== FC.MODE.SIMPLE && received_filter_mode !== FC.MODE.BLOCKLY) {
       console.warn("Unknown filter mode '" + received_filter_mode + "', falling back to " + FC.MODE.SIMPLE);
       received_filter_mode = FC.MODE.SIMPLE;
     }
     set_filter_property(root_el, FC.PROPERTY.STATE, JSON.parse(msg.state));
-    set_filter_property(root_el, FC.PROPERTY.SAVED_STATES, !saved_filter_states ? [] : saved_filter_states);
+    set_filter_property(root_el, FC.PROPERTY.SAVED_STATES, saved_filter_states);
     set_filter_property(root_el, FC.PROPERTY.FILTER_MODE, received_filter_mode);
     root_el.dispatchEvent(new Event(FC.EVENT.RECEIVED_STATE, { bubbles: true }));
 
