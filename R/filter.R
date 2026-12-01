@@ -794,14 +794,6 @@ match_set_order <- function(reference, values) {
   aligned
 }
 
-apply_filter_to_dataset_list <- (function(unfiltered_dataset_list, dataset_list_filter, filter_key_var) {
-  filter_info <- get_filter_info(unfiltered_dataset_list, dataset_list_filter, filter_key_var)
-  combined_filter_info <- combine_filter_info(filter_info)
-  filtered_dataset <- apply_filter_info_to_dataset_list(unfiltered_dataset_list, combined_filter_info)
-  filtered_dataset
-}) |>
-  shiny::maskReactiveContext()
-
 apply_filter_info_to_dataset_list <- (function(
   dataset_list,
   filter_info,
