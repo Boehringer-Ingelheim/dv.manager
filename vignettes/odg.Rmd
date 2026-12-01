@@ -108,7 +108,8 @@ list(
   - `FILTERED_DATASET_LIST`: after the filter of the app.
   - `FILTER_KEY`: the subject id variable.
   - `FILTER_JSON`: the filter of the app, as the filter sends it.
-  - `FILTER_INFO`: the filter information `DATASET_LIST` is filtered with.
+  - `FILTER_INFO`: the filter information of `DATASET_LIST`, as `filter_info_from_json()` returns it.
+    `get_filtered_dataset()` takes its `[["result"]][["filter_info"]]`.
   - `UNFILTERED_INFO_DATASET_LIST`: the dataset list with the filter information, kept for backward compatibility.
 - `dv.manager::utils_latex_tables` holds the helpers dv.manager uses to print data.frames and `gt` tables as LaTeX
   tables.
