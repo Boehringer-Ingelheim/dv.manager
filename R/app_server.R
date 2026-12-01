@@ -65,6 +65,9 @@ app_server_ <- function(input, output, session, opts) {
 
   ######################################
 
+  # Check if dataset must be reloaded in the next session
+  check_data_reload(reload_period)
+
   # TODO: Check when several users load the app datasets are loaded only once
   # Current state (commit following 4e1cd920e2ef3c247ff5954615fd70d5fdf2af5e)
   #   - Static dataset lists are not duplicated. R copy on demand prevents this
