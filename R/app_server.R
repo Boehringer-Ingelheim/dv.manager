@@ -85,9 +85,8 @@ app_server_ <- function(input, output, session, opts) {
     on.exit(..t$add_period("selected_dataset_list", FALSE))
 
     if (length(dataset_lists) > 0) {
-      if (ns(ID$DATASET_LIST_SELECTOR) %in% names(bmk_input)) {
-        dataset_list_name <- bmk_input[[ns(ID$DATASET_LIST_SELECTOR)]]
-      } else {
+      dataset_list_name <- bmk_input[[ns(ID$DATASET_LIST_SELECTOR)]]
+      if (!checkmate::test_choice(dataset_list_name, names(dataset_lists))) {
         dataset_list_name <- names(dataset_lists)[[1]]
       }
       dataset_list <- dataset_lists[[dataset_list_name]]
