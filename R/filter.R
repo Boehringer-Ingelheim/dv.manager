@@ -689,19 +689,20 @@ create_subject_filter_info <- function(dataset_list, subject_filter, subj_var) {
 # Can be expanded to combine arbitrary filters, not necessarily just these two.
 #' @describeIn odg_exported_functions Combine subject- and dataset-level filter results into one filter_info.
 #'   Returns `list(result = list(subjects =, filter_info =), error_list =)`.
-#' @param filter_info `list(result = list(subject =, dataset =), error_list =)`, as returned by `get_filter_info()`.
+#' @param filter_info_sep `list(result = list(subject =, dataset =), error_list =)`, as returned by
+#'   `get_filter_info_sep()`.
 #' @export
-combine_filter_info <- function(filter_info) {
-  if (filter_info[["error_list"]]$any()) {
+merge_filter_info <- function(filter_info_sep) {
+  if (filter_info_sep[["error_list"]]$any()) {
     return(
-      list(result = NULL, error_list = filter_info[["error_list"]])
+      list(result = NULL, error_list = filter_info_sep[["error_list"]])
     )
   }
 
   #TODO: Review filter_info subtrees mess
 
-  subject_filter_info <- filter_info[["result"]][["subject"]]
-  dataset_filter_info <- filter_info[["result"]][["dataset"]]
+  subject_filter_info <- filter_info_sep[["result"]][["subject"]]
+  dataset_filter_info <- filter_info_sep[["result"]][["dataset"]]
 
   res <- list()
   res[["subjects"]] <- subject_filter_info[["subjects"]]
@@ -828,32 +829,31 @@ apply_filter_info_to_dataset_list <- (function(
 }) |>
   shiny::maskReactiveContext()
 
-#' @describeIn odg_exported_functions Resolve subject- and dataset-level filter results for a dataset list. Returns
-#'   `list(result = list(subject =, dataset =) or NULL, error_list =)`.
-#' @param unfiltered_dataset_list Named list of data.frames, carrying a `dataset_list_name` attribute.
-#' @param dataset_list_filter Parsed filter state (`parsed`, `raw`), as returned by `r_filter_from_json_filter()`.
+#' @describeIn odg_exported_functions Resolve subject- and dataset-level filter results for a dataset list, which must
+#'   carry a `dataset_list_name` attribute. Returns `list(result = list(subject =, dataset =) or NULL, error_list =)`.
+#' @param r_filter Parsed filter state (`parsed`, `raw`), as returned by `r_filter_from_json_filter()`.
 #' @export
-get_filter_info <- (function(unfiltered_dataset_list, dataset_list_filter, filter_key_var) {
+get_filter_info_sep <- (function(dataset_list, r_filter, filter_key_var) {
   error_list <- new_error_list()
   fi <- NULL
 
-  if (identical(as.character(dataset_list_filter), NA_character_)) {
+  if (identical(as.character(r_filter), NA_character_)) {
     error_list$push(FC$ERRORS$FILTER_IS_NA)
-  } else if (isTRUE(is.na(dataset_list_filter[["parsed"]]))) {
+  } else if (isTRUE(is.na(r_filter[["parsed"]]))) {
     fi <- NULL
   } else {
-    unfiltered_dataset_list_name <- attr(unfiltered_dataset_list, "dataset_list_name")
-    filter_dataset_list_name <- dataset_list_filter[["parsed"]][["dataset_list_name"]]
+    unfiltered_dataset_list_name <- attr(dataset_list, "dataset_list_name")
+    filter_dataset_list_name <- r_filter[["parsed"]][["dataset_list_name"]]
 
     if (unfiltered_dataset_list_name != filter_dataset_list_name) {
       error_list$push(FC$ERRORS$UNFILTERED_DATASET_LIST_NAME_FILTER_DATASET_LIST_NAME_MISMATCH)
     } else {
-      safe_filters <- dataset_list_filter[["parsed"]][["filters"]]
+      safe_filters <- r_filter[["parsed"]][["filters"]]
       fi <- tryCatch(
         {
-          dataset_filter_info <- create_dataset_filter_info(unfiltered_dataset_list, safe_filters[["datasets_filter"]])
+          dataset_filter_info <- create_dataset_filter_info(dataset_list, safe_filters[["datasets_filter"]])
           subject_filter_info <- create_subject_filter_info(
-            unfiltered_dataset_list,
+            dataset_list,
             safe_filters[["subject_filter"]],
             filter_key_var
           )
@@ -985,14 +985,16 @@ new_filter_ui <- function(id, subject_dataset_name, state = NULL, saved_states =
 }
 
 #' @describeIn odg_exported_functions Filter information of `dataset_list` for the filter `json_filter` holds, as the
-#'   app computes it. Returns the result of `combine_filter_info()`.
+#'   app computes it. Returns the result of `merge_filter_info()`.
 #' @export
 filter_info_from_json <- function(dataset_list, json_filter, filter_key_var) {
-  combine_filter_info(get_filter_info(
+  r_filter <- r_filter_from_json_filter(json_filter, "main_server")
+  r_filter_info_sep <- get_filter_info_sep(
     dataset_list,
-    r_filter_from_json_filter(json_filter, "main_server"),
+    r_filter,
     filter_key_var
-  ))
+  )
+  merge_filter_info(r_filter_info_sep)
 }
 
 new_filter_server <- function(
@@ -1442,6 +1444,8 @@ get_filtered_dataset_ <- function(
 #' @param name Name of the dataset to filter.
 #' @param vars Columns to keep. Omit (do not pass `NULL`) to keep all of them.
 #' @param mask Logical vector ANDed with the filter mask. Omit (do not pass `NULL`) to apply the filter mask alone.
+#' @param filter_info `odg_unfiltered_dataset_list_with_filter_info()` takes the result of `filter_info_from_json()`;
+#'   `get_filtered_dataset()`, `get_filtered_dataset_list()` and `txt_tree_from_filter_info()` its `result$filter_info`.
 #' @export
 get_filtered_dataset <- function(dataset_list, filter_info, name, vars, mask) {
   get_filtered_dataset_(
@@ -1455,7 +1459,7 @@ get_filtered_dataset <- function(dataset_list, filter_info, name, vars, mask) {
 
 
 #' @describeIn odg_exported_functions Apply the resolved filter info to every dataset in the list. Returns a named
-#'   list of filtered data.frames, one per entry of `unfiltered_dataset_list`.
+#'   list of filtered data.frames, one per entry of `dataset_list`.
 #' @export
 get_filtered_dataset_list <- function(dataset_list, filter_info) {
   ufd <- dataset_list

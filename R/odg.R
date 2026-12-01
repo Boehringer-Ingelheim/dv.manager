@@ -12,8 +12,6 @@
 #'
 #' @param dataset_list Named list of data.frames.
 #' @param filter_key_var Column identifying subjects.
-#' @param unfiltered_dataset_list_with_filter_info `list(unfiltered_dataset_list =, filter_info =,
-#'   dataset_list_filter =, ...)`, as produced by the `unfiltered_dataset_list_with_filter_info` reactive.
 #' @name odg_exported_functions
 #'
 #' @importFrom knitr opts_chunk
@@ -557,6 +555,7 @@ odg_apply_subgroups <- function(
 
 #' @describeIn odg_exported_functions The `unfiltered_dataset_list_with_filter_info` of the ODG document, as the
 #'   reactive of the same name computes it in the app. Stops if the filter has errors. Returns that reactive's list.
+#' @param unfiltered_dataset_list Dataset list with the subgroups, before the filter.
 #' @export
 odg_unfiltered_dataset_list_with_filter_info <- function(unfiltered_dataset_list, filter_info) {
   # The app does not generate the document while its filter has errors. The document reloads the data with `load_fn`,
