@@ -284,6 +284,11 @@ local({
         fs <- shiny::isolate(app$get_value(export = "filter_test-filter_metadata")$output())
 
         expect_true(is.na(fs))
+
+        # Without dataset lists the filter UI is not initialized, so the browser logs no error
+        logs <- as.data.frame(app$get_logs())
+        browser_errors <- logs[["message"]][logs[["location"]] == "chromote" & logs[["level"]] == "error"]
+        expect_identical(browser_errors, character(0))
       }
     )
 

@@ -212,6 +212,23 @@ local({
   )
 
   test_that(
+    "a bookmark of a dataset list the app does not have loads the first dataset list" |>
+      vdoc[["add_spec"]](c(specs$DATASETS$DATASET_LIST_SELECTION_BOOKMARKABLE)),
+    {
+      skip_if_not_running_shiny_tests()
+
+      url <- paste0(root_app$get_url(), "?_inputs_&", ID$DATASET_LIST_SELECTOR, "=%22not_a_dataset_list%22")
+      app <- shinytest2::AppDriver$new(url)
+      on.exit(app$stop(), add = TRUE)
+      app$wait_for_idle()
+
+      afmm <- app$get_values(export = "afmm-afmm")[["export"]][["afmm-afmm"]]
+      loaded_name <- attr(shiny::isolate(afmm[["unfiltered_dataset_list"]]()), "dataset_list_name")
+      expect_identical(loaded_name, names(dataset_lists)[[1]])
+    }
+  )
+
+  test_that(
     "dv.manager can bookmark identity of loaded dataset" |>
       vdoc[["add_spec"]](c(
         specs$BOOKMARKING$BOOKMARK_DATASET_LIST,

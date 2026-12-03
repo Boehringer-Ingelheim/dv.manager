@@ -1094,6 +1094,11 @@ new_filter_server <- function(
 
     # Initialize filter
     local({
+      # An app without dataset lists has nothing to filter, the filter UI is not initialized
+      if (length(dataset_list) == 0) {
+        return()
+      }
+
       log_inform(paste("Listening to:", ns(ID$FILTER_STATE_JSON_INPUT)))
       log_inform(paste("Listening to:", ns(ID$SAVED_FILTER_STATE_JSON_MSG_INPUT)))
 
