@@ -191,6 +191,28 @@ local({
 
   test_that(
     vdoc[["add_spec"]](
+      "afmm[[\"dataset_name\"]]() names the loaded dataset list, not the one picked in the selector",
+      c(specs$MODULES$MODULE_ACCESS_DATASET_LIST_NAME)
+    ),
+    {
+      bookmarking_options <- testing_options
+      bookmarking_options[["onBookmarked"]] <- function(fun) function() NULL
+      shiny::testServer(
+        app_server_test(bookmarking_options),
+        {
+          # The selector observer ignores the first value, the one the browser sends at start
+          session$setInputs(!!ID$DATASET_LIST_SELECTOR := "mpg_carb")
+          suppressWarnings(session$setInputs(!!ID$DATASET_LIST_SELECTOR := "mpg_wt")) # doBookmark() is a mock no-op
+          expect_warning(dataset_name <- afmm[["dataset_name"]](), "will be deprecated")
+          expect_identical(dataset_name, "mpg_carb")
+        },
+        session = on_dataset_list("mpg_carb")
+      )
+    }
+  )
+
+  test_that(
+    vdoc[["add_spec"]](
       "dv.manager should show the earliest and latest modification date of all data tables from the selected dataset",
       c(specs$DATASETS$DATASET_LIST_MOD_DATE_RANGE)
     ),

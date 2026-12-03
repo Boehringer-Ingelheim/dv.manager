@@ -269,7 +269,7 @@ app_server_ <- function(input, output, session, opts) {
       log_warn(
         "(Message for the module developer) afmm[[\"dataset_name\"]]() will be deprecated in future versions. Please replace by attr(afmm[[\"unfiltered_dataset_list_with_filter_info\"]]()[[\"unfiltered_dataset_list\"]], \"dataset_list_name\")."
       )
-      input[[ID$DATASET_LIST_SELECTOR]]
+      attr(dataset_list, "dataset_list_name")
     }),
     dataset_metadata = list(
       name = shiny::reactive({
@@ -279,7 +279,9 @@ app_server_ <- function(input, output, session, opts) {
         attr(dataset_list, "dataset_list_name")
       }),
       date_range = shiny::reactive({
-        "(Message for the module developer) afmm[[\"dataset_metadata\"]][[\"date_range\"]] will be deprecated in future versions. Please replace by attr(afmm[[\"unfiltered_dataset_list_with_filter_info\"]]()[[\"unfiltered_dataset_list\"]], \"date_range\")."
+        log_warn(
+          "(Message for the module developer) afmm[[\"dataset_metadata\"]][[\"date_range\"]] will be deprecated in future versions. Please replace by attr(afmm[[\"unfiltered_dataset_list_with_filter_info\"]]()[[\"unfiltered_dataset_list\"]], \"date_range\")."
+        )
         attr(dataset_list, "date_range")
       })
     ),
