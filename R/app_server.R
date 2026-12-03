@@ -32,6 +32,9 @@ app_server_module <- function(id) {
 app_server_ <- function(input, output, session, opts) {
   ns <- session[["ns"]]
 
+  bmk_input <- session$restoreContext$asList()$input
+  bmk_values <- session$restoreContext$asList()$values
+
   ..t$add_period("app_server_", TRUE)
   on.exit(..t$add_period("app_server_", FALSE), add = TRUE)
 
@@ -57,8 +60,32 @@ app_server_ <- function(input, output, session, opts) {
 
   ######################################
 
-  # Check if dataset must be reloaded in the next session
-  check_data_reload(reload_period)
+  dataset_list <- local({
+    ..t$add_period("selected_dataset_list", TRUE)
+    on.exit(..t$add_period("selected_dataset_list", FALSE))
+
+    if (length(dataset_lists) > 0) {
+      if (ns(ID$DATASET_LIST_SELECTOR) %in% names(bmk_input)) {
+        dataset_list_name <- bmk_input[[ns(ID$DATASET_LIST_SELECTOR)]]
+      } else {
+        dataset_list_name <- names(dataset_lists)[[1]]
+      }
+      dataset_list <- dataset_lists[[dataset_list_name]]
+    } else {
+      dataset_list_name <- NULL
+      dataset_list <- list()
+    }
+
+    # TODO: Add subgroups
+
+    if (is.function(dataset_list)) {
+      dataset_list <- dataset_list()
+    }
+
+    dataset_list <- dv.manager::add_date_range(dataset_list)
+    attr(dataset_list, "dataset_list_name") <- dataset_list_name
+    dataset_list
+  })
 
   if (!is.null(startup_msg)) {
     shiny::showModal(startup_msg)
@@ -66,222 +93,32 @@ app_server_ <- function(input, output, session, opts) {
 
   log_inform(sprintf("Filtering key: %s", filter_key_var))
 
-  selected_dataset_list <- sm_mr(
-    {
-      dataset_list_name <- input[[ID$DATASET_LIST_SELECTOR]]
-      shiny::req(checkmate::test_string(dataset_list_name, min.chars = 1))
-      ..t$add_period("selected_dataset_list", TRUE)
-      on.exit(..t$add_period("selected_dataset_list", FALSE))
-      assert(dataset_list_name %in% names(dataset_lists))
-
-      if (is.function(dataset_lists[[dataset_list_name]])) {
-        d <- dataset_lists[[dataset_list_name]]()
-      } else {
-        d <- dataset_lists[[dataset_list_name]]
-      }
-
-      df <- dv.manager::add_date_range(d)
-      attr(df, "dataset_list_name") <- dataset_list_name
-      df
-    },
-    varname = ODG$VARNAME$SELECTED_DATASET_LIST
+  filter_info <- new_filter_server(
+    ID$FILTER,
+    dataset_list,
+    subject_filter_dataset_name,
+    filter_key_var
   )
 
-  if (enable_subgroup) {
-    subgroups <- mod_subgroup_server(
-      ID$SUBGROUP,
-      selected_dataset_list,
-      subject_filter_dataset_name,
-      filter_key_var
-    )
-  } else {
-    subgroups <- list(
-      set_incorrect_subgroups = function(...) {},
-      subgroups = shiny::reactive(list())
-    )
-  }
-
-  unfiltered_dataset_list_ <- sm_mr2(
-    {
-      ..t$add_period("unfiltered_dataset_list_", TRUE)
-      on.exit(..t$add_period("unfiltered_dataset_list_", FALSE))
-
-      res_apply_subgroups <- sm_me(
-        {
-          dv.manager::apply_subgroups(
-            ..(selected_dataset_list()),
-            ..(subject_filter_dataset_name),
-            ..(filter_key_var),
-            subgroups = ..(subgroups[["subgroups"]]())
-          )
-        },
-        bindToReturn = TRUE
-      )
-
-      res_apply_subgroups
-    },
-    inline = TRUE,
-    varname = ODG$VARNAME$UNFILTERED_DATASET_LIST_
-  )
-
-  unfiltered_dataset_list <- sm_mr2(
-    {
-      ..t$add_period("unfiltered_dataset_list", TRUE)
-      on.exit(..t$add_period("unfiltered_dataset_list", FALSE))
-
-      for (error in unfiltered_dataset_list_()[["error_list"]]$get_messages()) {
-        shiny::showNotification(error, type = "warning")
-      }
-      app_incorrect_subgroups <- unfiltered_dataset_list_()[["result"]][["incorrect_subgroups"]]
-      subgroups[["set_incorrect_subgroups"]](app_incorrect_subgroups)
-
-      sm_me(
-        {
-          res_apply_subgroups <- ..(unfiltered_dataset_list_())
-          # ODG: only met in the document, the app leaves incorrect subgroups out with a warning, which
-          # `app_incorrect_subgroups` records. The document reloads the data with `load_fn`, which may return
-          # different data than the app holds, so other subgroups may fail
-          incorrect_in_app <- ..(app_incorrect_subgroups)
-          incorrect_in_document <- res_apply_subgroups[["result"]][["incorrect_subgroups"]]
-          if (!setequal(incorrect_in_document, incorrect_in_app)) {
-            stop(paste(
-              "The subgroups cannot be applied as in the app to the data loaded for this document,",
-              "it may differ from the data in the app.",
-              sprintf(
-                "Subgroups not applied in the app: [%s], in this document: [%s].",
-                toString(incorrect_in_app),
-                toString(incorrect_in_document)
-              ),
-              paste(res_apply_subgroups[["error_list"]]$get_messages(), collapse = "; ")
-            ))
-          }
-          res_apply_subgroups[["result"]][["dataset_list"]]
-        },
-        localize = TRUE
-      )
-    },
-    varname = ODG$VARNAME$UNFILTERED_DATASET_LIST
-  )
-
-  unfiltered_dataset_list_with_filter_info_ <- sm_mr2(
-    {
-      ..t$add_period("unfiltered_dataset_list_with_filter_info_", TRUE)
-      on.exit(..t$add_period("unfiltered_dataset_list_with_filter_info_", FALSE))
-      # Place reqs here so all elements are synchronized before going forward
-      # Consider generation counters (Check current approach)
-
-      res <- sm_me(
-        {
-          r_unfiltered_dataset_list <- ..(shiny::isolate(unfiltered_dataset_list()))
-          r_dataset_list_filter <- ..(dataset_list_filter()) # List that describes the filter no need of solving it in shinymeta
-          filter_key_var <- ..(filter_key_var)
-          filter_info <- dv.manager::combine_filter_info(dv.manager::get_filter_info(
-            r_unfiltered_dataset_list,
-            r_dataset_list_filter,
-            filter_key_var
-          ))
-
-          list(
-            unfiltered_dataset_list = r_unfiltered_dataset_list,
-            filter_info = filter_info[["result"]][["filter_info"]],
-            get_filtered_dataset = dv.manager::get_filtered_dataset,
-            error_list = filter_info[["error_list"]],
-            dataset_list_filter = r_dataset_list_filter
-          )
-        },
-        localize = TRUE
-      )
-
-      res
-    },
-    inline = TRUE,
-    varname = ODG$VARNAME$UNFILTERED_INFO_DATASET_LIST_
-  )
-
-  unfiltered_dataset_list_with_filter_info <- sm_mr2(
-    {
-      ..t$add_period("unfiltered_dataset_list_with_filter_info", TRUE)
-      on.exit(..t$add_period("unfiltered_dataset_list_with_filter_info", FALSE))
-      # Place reqs here so all elements are synchronized before going forward
-      # Consider generation counters (Check current approach)
-
-      shiny::req(
-        # Wait until filter info is ready
-        !unfiltered_dataset_list_with_filter_info_()[["error_list"]]$any_has_class(FC$ERRORS$FILTER_IS_NA$class) &&
-          !unfiltered_dataset_list_with_filter_info_()[["error_list"]]$any_has_class(
-            FC$ERRORS$UNFILTERED_DATASET_LIST_NAME_FILTER_DATASET_LIST_NAME_MISMATCH$class
-          )
-      )
-
-      if (unfiltered_dataset_list_with_filter_info_()[["error_list"]]$any()) {
-        msg <- shiny::div(
-          shiny::p(paste(unfiltered_dataset_list_with_filter_info_()[["error_list"]]$get_messages(), collapse = "; ")),
-          shiny::p("Please select a valid filter or clear current filter to continue")
-        )
-        shiny::showNotification(msg, type = "error", duration = NULL)
-        shiny::req(FALSE)
-      }
-
-      res <- sm_me(
-        {
-          with_filter_info <- ..(unfiltered_dataset_list_with_filter_info_())
-          # ODG: only met in the document, the app handles these errors above. The document reloads the data with
-          # `load_fn`, which may return different data than the app holds, e.g. without a filtered variable
-          if (with_filter_info[["error_list"]]$any()) {
-            stop(paste(
-              "The filter cannot be applied to the data loaded for this document,",
-              "it may differ from the data in the app:",
-              paste(with_filter_info[["error_list"]]$get_messages(), collapse = "; ")
-            ))
-          }
-          with_filter_info
-        },
-        localize = TRUE
-      )
-
-      ..t$add_event("received unfiltered_dataset_list_with_filter_info")
-
-      res
-    },
-    varname = ODG$VARNAME$UNFILTERED_INFO_DATASET_LIST
-  )
-
-  filtered_dataset_list <- sm_mr2(
+  filtered_dataset_list <- shiny::reactive(
     {
       ..t$add_period("filtered_dataset_list", TRUE)
       on.exit(..t$add_period("filtered_dataset_list", FALSE))
-      fd <- sm_me({
-        r_unfiltered_dataset_list_with_filter_info <- ..(unfiltered_dataset_list_with_filter_info())
-
-        dv.manager::get_filtered_dataset_list(r_unfiltered_dataset_list_with_filter_info)
-      })
+      r_filter_info <- filter_info()[["info"]]
+      fd <- dv.manager::get_filtered_dataset_list(dataset_list, r_filter_info)
       ..t$add_event("received filtered_dataset_list")
       fd
-    },
-    varname = ODG$VARNAME$FILTERED_DATASET_LIST
-  )
-
-  raw_filter <- new_filter_server(
-    ID$FILTER,
-    unfiltered_dataset_list,
-    subject_filter_dataset_name,
-    unfiltered_dataset_list_with_filter_info
-  )
-
-  dataset_list_filter <- sm_mr(
-    dv.manager::r_filter_from_json_filter(..(raw_filter()), "main_server"),
-    inline = TRUE,
-    varname = ODG$VARNAME$DATASET_FILTER_
+    }
   )
 
   shiny::observeEvent(
     {
       input[[ID$NAV_HEADER]]
-      dataset_list_filter() # FIXME: We depend on this because redrawing the filter replaces the elements on the screen and removes the hidden property
+      filter_info() # FIXME: We depend on this because redrawing the filter replaces the elements on the screen and removes the hidden property
       # We don't want to redraw everytime we switch tabs an alternative to this strategy should be found (hovng)
     },
     {
-      all_nm <- names(selected_dataset_list())
+      all_nm <- names(dataset_list)
       current_tab <- input[[ID$NAV_HEADER]]
 
       exists_current_module <- !is.null(current_tab) && current_tab %in% names(module_names)
@@ -318,7 +155,7 @@ app_server_ <- function(input, output, session, opts) {
       log_warn(
         "(Message for the module developer) afmm[[\"unfiltered_dataset\"]] will be deprecated in future versions. Please replace by afmm[[\"unfiltered_dataset_list\"]]."
       ) # nolintr
-      unfiltered_dataset_list()
+      dataset_list
     }),
     filtered_dataset = shiny::reactive({
       log_warn(
@@ -326,9 +163,11 @@ app_server_ <- function(input, output, session, opts) {
       ) # nolintr
       filtered_dataset_list()
     }),
-    unfiltered_dataset_list = unfiltered_dataset_list,
+    unfiltered_dataset_list = shiny::reactive({
+      dataset_list
+    }),
     filtered_dataset_list = filtered_dataset_list,
-    unfiltered_dataset_list_with_filter_info = unfiltered_dataset_list_with_filter_info,
+    filter_info = filter_info,
     dataset_name = shiny::reactive({
       log_warn(
         "(Message for the module developer) afmm[[\"dataset_name\"]]() will be deprecated in future versions. Please replace by attr(afmm[[\"unfiltered_dataset_list_with_filter_info\"]]()[[\"unfiltered_dataset_list\"]], \"dataset_list_name\")."
@@ -340,11 +179,11 @@ app_server_ <- function(input, output, session, opts) {
         log_warn(
           "(Message for the module developer) afmm[[\"dataset_metadata\"]][[\"name\"]]() will be deprecated in future versions. Please replace by attr(afmm[[\"unfiltered_dataset_list_with_filter_info\"]]()[[\"unfiltered_dataset_list\"]], \"dataset_list_name\")."
         ) # nolintr
-        attr(unfiltered_dataset_list(), "dataset_list_name")
+        attr(dataset_list, "dataset_list_name")
       }),
       date_range = shiny::reactive({
         "(Message for the module developer) afmm[[\"dataset_metadata\"]][[\"date_range\"]] will be deprecated in future versions. Please replace by attr(afmm[[\"unfiltered_dataset_list_with_filter_info\"]]()[[\"unfiltered_dataset_list\"]], \"date_range\")."
-        attr(unfiltered_dataset_list(), "date_range")
+        attr(dataset_list, "date_range")
       })
     ),
     module_output = module_output_fn,
@@ -428,7 +267,7 @@ app_server_ <- function(input, output, session, opts) {
     # Once everything data is ready we wait until all modules have been processed. Onflushed runs once all observers and
     # outputs are finished.
     # This also fires on every filter change, update (not show) so the overlay only appears while loading a dataset list
-    shiny::observeEvent(unfiltered_dataset_list_with_filter_info(), {
+    shiny::observeEvent(filter_info(), {
       session[["sendCustomMessage"]]("dv_manager_update_overlay_if_visible", list(message = "Setting up modules"))
       session[["onFlushed"]](function() session[["sendCustomMessage"]]("dv_manager_hide_overlay", list()), once = TRUE)
     })
@@ -442,28 +281,23 @@ app_server_ <- function(input, output, session, opts) {
     paste0("Dataset name: ", input[[ID$DATASET_LIST_SELECTOR]])
   })
 
-  date_range <- sm_mr(
-    {
-      dr <- attr(..(unfiltered_dataset_list()), "date_range")
-
-      if (!any(is.na(dr))) {
-        dr <- format(dr, "%Y-%b-%d (%Z)")
-        if (dr[1] != dr[2]) {
-          date_string <- sprintf("%s - %s", dr[1], dr[2])
-        } else {
-          date_string <- dr[1]
-        }
+  date_range <- local({
+    dr <- attr(dataset_list, "date_range")
+    if (!any(is.na(dr))) {
+      dr <- format(dr, "%Y-%b-%d (%Z)")
+      if (dr[1] != dr[2]) {
+        date_string <- sprintf("%s - %s", dr[1], dr[2])
       } else {
-        date_string <- "Date unavailable"
+        date_string <- dr[1]
       }
-      date_string
-    },
-    varname = ODG$VARNAME$DATE_RANGE_,
-    localize = TRUE
-  )
+    } else {
+      date_string <- "Date unavailable"
+    }
+    date_string
+  })
 
   output[["dataset_date"]] <- shiny::renderText({
-    paste0("Dataset date: ", date_range())
+    paste0("Dataset date: ", date_range)
   })
 
   #### Options modal

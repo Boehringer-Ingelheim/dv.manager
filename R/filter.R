@@ -992,11 +992,12 @@ new_filter_ui <- function(id, subject_dataset_name, state = NULL, saved_states =
   combined_ui
 }
 
+
 new_filter_server <- function(
   id,
-  selected_dataset_list,
+  dataset_list,
   subject_filter_dataset_name,
-  after_filter_info,
+  filter_key_var,
   skip_dataset_filters = FALSE
 ) {
   mod <- function(input, output, session) {
@@ -1010,10 +1011,11 @@ new_filter_server <- function(
     ns <- session[["ns"]]
     ns_id <- ns(character(0))
 
-    log_inform(paste("Listening to:", ns(ID$FILTER_STATE_JSON_INPUT)))
-    log_inform(paste("Listening to:", ns(ID$SAVED_FILTER_STATE_JSON_MSG_INPUT)))
+    # Initialize filter
+    local({
+      log_inform(paste("Listening to:", ns(ID$FILTER_STATE_JSON_INPUT)))
+      log_inform(paste("Listening to:", ns(ID$SAVED_FILTER_STATE_JSON_MSG_INPUT)))
 
-    shiny::observeEvent(selected_dataset_list(), {
       ..t$add_period(session$ns("observeEvent send filter data"), TRUE)
       on.exit(..t$add_period(session$ns("observeEvent send filter data"), FALSE), add = TRUE)
 
@@ -1021,12 +1023,12 @@ new_filter_server <- function(
       session[["sendCustomMessage"]]("dv_manager_show_overlay", list(message = "Setting up filter"))
 
       log_inform(paste0("Preparing init message for: ", ns_id))
-      dataset_list_name <- attr(selected_dataset_list(), "dataset_list_name")
-      current_dataset_lists <- stats::setNames(list(selected_dataset_list()), dataset_list_name)
+      dataset_list_name <- attr(dataset_list, "dataset_list_name")
+      current_dataset_lists <- stats::setNames(list(dataset_list), dataset_list_name)
 
       msg <- list(
         id = ns_id,
-        dataset_list_name = attr(selected_dataset_list(), "dataset_list_name"),
+        dataset_list_name = attr(dataset_list, "dataset_list_name"),
         dataset_lists_filter_data = serialize_filter_data_to_client_bin64(current_dataset_lists),
         skip_dataset_filters = skip_dataset_filters
       )
@@ -1038,16 +1040,10 @@ new_filter_server <- function(
       )
     })
 
-    shiny::observeEvent(input[[ID$SAVED_FILTER_STATE_JSON_MSG_INPUT]], {
-      log_inform(
-        paste("Received saved states(", ns(id), "):", input[[ID$SAVED_FILTER_STATE_JSON_MSG_INPUT]])
-      )
-    })
+    # after_filter_info comes from himself
 
-    shiny::observeEvent(after_filter_info(), {
-      shiny::req(!is.null(after_filter_info()))
-
-      r_after_filter_info <- after_filter_info()[["filter_info"]]
+    shiny::observeEvent(res(), {
+      r_after_filter_info <- res()[["info"]]
       r_after_filter_info_names <- names(r_after_filter_info)
 
       row_count <- vector("list", length = length(r_after_filter_info))
@@ -1072,15 +1068,11 @@ new_filter_server <- function(
       )
     })
 
-    shiny::observeEvent(input[[ID$FILTER_STATE_JSON_INPUT]], {
-      log_inform(paste("Received Filter input:", ns(id)))
-    })
-
-    shiny::observeEvent(input[[ID$FILTER_LOG_INPUT]], {
-      for (msg in input[[ID$FILTER_LOG_INPUT]]) {
-        shiny::showNotification(msg, type = "warn", duration = NULL)
-      }
-    })
+    # shiny::observeEvent(input[[ID$FILTER_LOG_INPUT]], {
+    #   for (msg in input[[ID$FILTER_LOG_INPUT]]) {
+    #     shiny::showNotification(msg, type = "warn", duration = NULL)
+    #   }
+    # })
 
     output[[ID$EXPORT_FILTER_CODE_INPUT]] <- shiny::downloadHandler(
       filename = "filter.txt",
@@ -1100,9 +1092,38 @@ new_filter_server <- function(
     )
     shiny::outputOptions(output, ID$EXPORT_FILTER_CODE_INPUT, suspendWhenHidden = FALSE)
 
-    return(
-      structure(shiny::reactive(input[[ID$FILTER_STATE_JSON_INPUT]]))
-    )
+    res <- shiny::reactive({
+      filter_info <- dv.manager::combine_filter_info(dv.manager::get_filter_info(
+        dataset_list,
+        dv.manager::r_filter_from_json_filter(input[[ID$FILTER_STATE_JSON_INPUT]], "main_server"),
+        filter_key_var
+      ))
+
+      shiny::req(
+        !filter_info[["error_list"]]$any_has_class(FC$ERRORS$FILTER_IS_NA$class) &&
+          !filter_info[["error_list"]]$any_has_class(
+            FC$ERRORS$UNFILTERED_DATASET_LIST_NAME_FILTER_DATASET_LIST_NAME_MISMATCH$class
+          )
+      )
+
+      if (filter_info[["error_list"]]$any()) {
+        msg <- shiny::div(
+          shiny::p(paste(filter_info[["error_list"]]$get_messages(), collapse = "; ")),
+          shiny::p("Please select a valid filter or clear current filter to continue")
+        )
+        shiny::showNotification(msg, type = "error", duration = NULL)
+        shiny::req(FALSE)
+      }
+
+      list(
+        info = filter_info[["result"]][["filter_info"]],
+        subjects = filter_info[["result"]][["subjects"]],
+        error_list = filter_info[["error_list"]],
+        json = input[[ID$FILTER_STATE_JSON_INPUT]]
+      )
+    })
+
+    return(res)
   }
   shiny::moduleServer(id, mod)
 }
@@ -1440,10 +1461,10 @@ get_filtered_dataset_ <- function(
 #' @param vars Columns to keep. Omit (do not pass `NULL`) to keep all of them.
 #' @param mask Logical vector ANDed with the filter mask. Omit (do not pass `NULL`) to apply the filter mask alone.
 #' @export
-get_filtered_dataset <- function(unfiltered_dataset_list_with_filter_info, name, vars, mask) {
+get_filtered_dataset <- function(dataset_list, filter_info, name, vars, mask) {
   get_filtered_dataset_(
-    as_safe_list(unfiltered_dataset_list_with_filter_info[["unfiltered_dataset_list"]]),
-    as_safe_list(unfiltered_dataset_list_with_filter_info[["filter_info"]]),
+    as_safe_list(dataset_list),
+    as_safe_list(filter_info),
     name,
     vars,
     mask
@@ -1454,13 +1475,13 @@ get_filtered_dataset <- function(unfiltered_dataset_list_with_filter_info, name,
 #' @describeIn odg_exported_functions Apply the resolved filter info to every dataset in the list. Returns a named
 #'   list of filtered data.frames, one per entry of `unfiltered_dataset_list`.
 #' @export
-get_filtered_dataset_list <- function(unfiltered_dataset_list_with_filter_info) {
-  ufd <- unfiltered_dataset_list_with_filter_info[["unfiltered_dataset_list"]]
+get_filtered_dataset_list <- function(dataset_list, filter_info) {
+  ufd <- dataset_list
   res <- vector(mode = "list", length = length(ufd))
   names(res) <- names(ufd)
 
   for (nm in names(res)) {
-    res[[nm]] <- get_filtered_dataset(unfiltered_dataset_list_with_filter_info, nm)
+    res[[nm]] <- get_filtered_dataset(dataset_list, filter_info, nm)
   }
 
   res
