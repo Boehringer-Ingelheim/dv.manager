@@ -1935,7 +1935,10 @@ let get_filter_state = function (simple_root_el, dataset_list_name) {
   __time_function_start()
 
   if(simple_root_el[SC.PROPERTY.STATE_OVERRIDE]!== undefined) {
-    return(simple_root_el[SC.PROPERTY.STATE_OVERRIDE]);
+    // We override the dataset name
+    // Otherwise if state override belong to another dataset filter never passes the req in the server
+    // This is temporal until we remove all code belonging to dataset name
+    return { ...simple_root_el[SC.PROPERTY.STATE_OVERRIDE], dataset_list_name: dataset_list_name };    
   }
 
   let subject_div = simple_root_el.querySelector(`${SC.TAG.DATASET_FILTER}${attr_selector(SC.ATTRIBUTE.SUBJECT_FILTER, "true")}`);
