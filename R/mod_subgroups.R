@@ -13,12 +13,92 @@ ID_SG <- poc(
   LABEL_PREFIX = "label_",
   LABEL_OTHERS = "label_others",
   ACCORDION = "accordion",
-  CHECK_SUBGROUP = "check_subgroup"
+  CHECK_SUBGROUP = "check_subgroup",
+  REMOVE_SUBGROUP = "remove_subgroup",
+  RESTORE_SUBGROUP = "restore_subgroup",
+  APPLY_SUBGROUPS = "apply_subgroups",
+  DISCARD_SUBGROUP_CHANGES = "discard_subgroup_changes",
+  # Bookmark value, the same name as before subgroups were fixed for the session so older bookmarks restore them
+  BOOKMARKED_SUBGROUPS = "subgroups"
 )
 
 MSG_SG <- poc(
   SHOW_HIDE_DATASET_FILTERS = "show_hide_dataset_filters"
 )
+
+STATUS_SG <- poc(
+  APPLIED = "applied",
+  ADDED = "added",
+  CHANGED = "changed",
+  REMOVED = "removed"
+)
+
+#' Status of each subgroup in the module vs those already applied
+#'
+#' @param draft `[list]` being edited, named by subgroup, contains the filter
+#' @param applied `[list]`  applied in the tab, named by subgroup, contains the filter
+#' @return `[character(n)]` one of STATUS_SG per subgroup, named by subgroup, sorted as in draft
+#' @keywords internal
+get_subgroup_status <- function(draft, applied) {
+  subgroup_names <- union(names(draft), names(applied))
+  status <- vapply(
+    subgroup_names,
+    function(nm) {
+      if (!nm %in% names(applied)) {
+        STATUS_SG$ADDED
+      } else if (!nm %in% names(draft)) {
+        STATUS_SG$REMOVED
+      } else if (identical(draft[[nm]], applied[[nm]])) {
+        STATUS_SG$APPLIED
+      } else {
+        STATUS_SG$CHANGED
+      }
+    },
+    character(1)
+  )
+  stats::setNames(status, subgroup_names)
+}
+
+#' Pill with a subgroup name and its change
+#'
+#' @param subgroup_name `[character(1)]` subgroup name
+#' @param subgroup_status `[character(1)]` one of `STATUS_SG`
+#' @param ... `[shiny.tag]` content after the name, e.g. a button
+#' @param incorrect `[logical(1)]` an applied subgroup that could not be applied to the data
+#' @return `[shiny.tag]` span
+#' @details Changes are told apart by an icon and a hidden text, not only by color.
+#' @keywords internal
+subgroup_pill <- function(subgroup_name, subgroup_status, ..., incorrect = FALSE) {
+  icon <- NULL
+  if (subgroup_status == STATUS_SG$ADDED) {
+    class <- "bg-success-subtle text-success-emphasis border border-success-subtle"
+    icon <- "plus"
+    title <- "To be added"
+  } else if (subgroup_status == STATUS_SG$CHANGED) {
+    class <- "bg-warning-subtle text-warning-emphasis border border-warning-subtle"
+    icon <- "pen"
+    title <- "To be changed"
+  } else if (subgroup_status == STATUS_SG$REMOVED) {
+    class <- "bg-danger-subtle text-danger-emphasis border border-danger-subtle text-decoration-line-through"
+    icon <- "minus"
+    title <- "To be removed"
+  } else if (incorrect) {
+    class <- "bg-danger text-white"
+    title <- "Could not be applied to this data"
+  } else {
+    class <- "text-bg-secondary"
+    title <- NULL
+  }
+
+  shiny::tags[["span"]](
+    class = paste("badge rounded-pill w-auto", class),
+    title = title,
+    if (!is.null(icon)) shiny::icon(icon, class = "me-1"),
+    if (!is.null(title)) shiny::tags[["span"]](class = "visually-hidden", paste0(title, ": ")),
+    subgroup_name,
+    ...
+  )
+}
 
 build_subgroup_category_ui <- function(
   cat_num,
@@ -300,50 +380,38 @@ apply_subgroups <- (function(dataset_list, subject_filter_dataset_name, filter_k
 
 #' Subgroup Module Server
 #'
-#' Server function for the subgroup module that allows users to create and manage
-#' subject subgroups based on filter criteria. Subgroups are created by assigning
-#' subjects to categories using filter conditions. Each subject can belong to only
-#' one category within a subgroup, with unassigned subjects placed in an "others" category.
+#' Lets the user define subject subgroups from filter criteria. Subgroups are fixed for the session, `app_server_()`
+#' applies the bookmarked ones before the module starts. The user adds and removes subgroups in a draft and applies all
+#' the changes at once, which `app_server_()` offers to open here or in a new tab.
 #'
-#' @param id Character string. The module namespace ID.
-#' @param selected_dataset_list Reactive expression returning a named list of datasets.
-#'   Must NOT contain any previously added subgroups. Recursively passing a dataset_list
-#'   that already has subgroups added is not possible.
-#' @param subject_filter_dataset_name Character string. Name of the dataset in
-#'   `selected_dataset_list` that contains the subjects to be filtered and categorized.
-#' @param filter_key_var Character string. Name of the variable used to join/filter
-#'   subjects across datasets (typically a subject ID variable).
-#'
-#' @return A reactive function that when called applies the created subgroups to a
-#'   dataset list. The returned function takes the same arguments as `apply_subgroups()`
-#'   and returns a list with components:
-#'   * `dataset_list` The input dataset list with subgroup variables added
-#'   * `error_list` A list of error conditions encountered during application
-#'
+#' @param id `[character(1)]` module namespace ID
+#' @param dataset_list `[list]` dataset list without subgroups, new subgroups are defined on it
+#' @param subgroups `[list]` subgroup definitions applied in this session, see `apply_subgroups()`
+#' @param incorrect_subgroups `[character(n)]` names in `subgroups` that could not be applied
+#' @param subject_filter_dataset_name `[character(1)]` dataset in `dataset_list` subgroups are added to
+#' @param filter_key_var `[character(1)]` subject ID variable
+#' @return `[list]` `subgroups`, a `shiny::reactiveVal()` holding the subgroups a bookmark stores. Applying the draft
+#'   sets it to the draft, `app_server_()` bookmarks it and sets it back to `subgroups`
 #' @details
-#' The module manages the following key reactive values:
-#'   * `subgroups` A list of subgroup definitions, each containing category
-#'     labels and filter specifications
-#'   * `cat_assignments` Current filter assignments for each category while
-#'     building a subgroup
-#'
-#' The module supports:
-#'   * Binary subgroups: One category defined by a filter,
-#'     the other contains all remaining subjects
-#'   * Multi-category subgroups (3-10 categories): Multiple categories each
-#'     defined by filters, plus an "others" category for unassigned subjects.
-#'     Includes validation to prevent subjects from appearing in multiple categories
-#'
-#' State persistence through bookmarking is supported for the subgroups reactive value.
+#' Binary subgroups have one category defined by a filter and the remaining subjects in the other. Multi-category
+#' subgroups (3-10 categories) have one filter per category, which may not share subjects, and an "others" category.
 #' @keywords internal
-mod_subgroup_server <- function(id, selected_dataset_list, subject_filter_dataset_name, filter_key_var) {
+mod_subgroup_server <- function(
+  id,
+  dataset_list,
+  subgroups,
+  incorrect_subgroups,
+  subject_filter_dataset_name,
+  filter_key_var
+) {
   mod <- function(input, output, session) {
     ns <- session[["ns"]]
 
     get_cat_label_id <- function(idx) paste0(ID_SG$LABEL_PREFIX, idx)
 
-    subgroups <- shiny::reactiveVal(list())
-    incorrect_subgroups <- shiny::reactiveVal(character(0))
+    # The subgroups being edited, applied together
+    draft_subgroups <- shiny::reactiveVal(subgroups)
+    requested_subgroups <- shiny::reactiveVal(subgroups)
     DEFAULT_CAT_ASSIGNMENTS <- vector(mode = "list", length = MAX_CATEGORIES + 1)
     cat_assignments <- shiny::reactiveVal(DEFAULT_CAT_ASSIGNMENTS)
 
@@ -360,48 +428,17 @@ mod_subgroup_server <- function(id, selected_dataset_list, subject_filter_datase
       )
     })
 
-    raw_filter <- new_filter_server(
+    subgroup_filter <- new_filter_server(
       ID_SG$FILTER,
-      selected_dataset_list,
+      dataset_list,
       subject_filter_dataset_name,
-      filtered_subgroup_dataset_list,
+      filter_key_var,
       skip_dataset_filters = TRUE
-    ) # FIXME: Pass filtered one
+    )
 
-    subgroup_filter <- shiny::reactive(r_filter_from_json_filter(raw_filter(), ns(id)))
-
-    filtered_subgroup_dataset_list <- shiny::reactive({
-      # Place reqs here so all elements are synchronized before going forward
-      # Consider generation counters (Check current approach)
-      r_unfiltered_dataset_list <- shiny::isolate(selected_dataset_list())
-      r_dataset_list_filter <- subgroup_filter()
-      filter_info <- combine_filter_info(get_filter_info(
-        r_unfiltered_dataset_list,
-        r_dataset_list_filter,
-        filter_key_var
-      ))
-
-      shiny::req(
-        # Wait until filter info is ready
-        !filter_info[["error_list"]]$any_has_class(FC$ERRORS$FILTER_IS_NA$class) &&
-          !filter_info[["error_list"]]$any_has_class(
-            FC$ERRORS$UNFILTERED_DATASET_LIST_NAME_FILTER_DATASET_LIST_NAME_MISMATCH$class
-          )
-      )
-
-      res <- list(
-        filter_info = filter_info[["result"]][["filter_info"]]
-      )
-
-      res
-    })
-
+    # No onRestore(), `app_server_()` reads the bookmarked subgroups before the module starts
     shiny::onBookmark(function(state) {
-      state$values$subgroups <- subgroups()
-    })
-
-    shiny::onRestore(function(state) {
-      subgroups(state$values$subgroups)
+      state$values[[ID_SG$BOOKMARKED_SUBGROUPS]] <- requested_subgroups()
     })
 
     output[[ID_SG$SUBGROUP_CAT_CONTAINER]] <- shiny::renderUI({
@@ -423,7 +460,7 @@ mod_subgroup_server <- function(id, selected_dataset_list, subject_filter_datase
       build_subgroup_category_ui(
         cat_num = r_subgroup_cat_num,
         cat_assignments = cat_assignments(),
-        selected_dataset_list = selected_dataset_list(),
+        selected_dataset_list = dataset_list,
         filter_key_var = filter_key_var,
         ns = ns,
         get_cat_label_id = get_cat_label_id,
@@ -434,30 +471,104 @@ mod_subgroup_server <- function(id, selected_dataset_list, subject_filter_datase
       )
     })
 
+    # Sends `value` as the input `input_id`, `value` is a JS expression
+    set_input_onclick_as_event <- function(input_id, value) {
+      sprintf("Shiny.setInputValue('%s', %s, { priority: 'event' })", ns(input_id), value)
+    }
+
+    # The draft against the subgroups applied in this tab
     output[[ID_SG$SUBGROUPS]] <- shiny::renderUI({
-      r_subgroups <- subgroups()
+      status <- get_subgroup_status(draft_subgroups(), subgroups)
       tags <- shiny::tags
 
-      badge_ui <- vector(mode = "list", length = length(r_subgroups))
-
-      for (idx in seq_along(r_subgroups)) {
-        subgroup_name <- names(r_subgroups)[[idx]]
-        if (!subgroup_name %in% incorrect_subgroups()) {
-          badge_ui[[idx]] <- tags[["span"]](subgroup_name, class = "badge text-bg-secondary w-auto")
-        } else {
-          badge_ui[[idx]] <- tags[["span"]](
-            subgroup_name,
-            class = "badge w-auto bg-danger text-white",
-            title = "disabled"
-          )
-        }
+      badge_button <- function(input_id, subgroup_name, title, icon_name) {
+        tags[["button"]](
+          type = "button",
+          class = "btn btn-link p-0 ms-1 text-reset",
+          style = "font-size: inherit; line-height: 1; vertical-align: baseline;",
+          title = title,
+          `data-subgroup` = subgroup_name,
+          onclick = set_input_onclick_as_event(input_id, "this.dataset.subgroup"),
+          shiny::icon(icon_name)
+        )
       }
 
-      tags[["div"]](
-        class = "mt-2",
-        style = "display:flex; flex-wrap: wrap; gap: .25rem",
-        badge_ui
+      badge_ui <- vector(mode = "list", length = length(status))
+
+      for (idx in seq_along(status)) {
+        subgroup_name <- names(status)[[idx]]
+        subgroup_status <- status[[idx]]
+
+        if (subgroup_status == STATUS_SG$REMOVED) {
+          button <- badge_button(ID_SG$RESTORE_SUBGROUP, subgroup_name, "Keep subgroup", "rotate-left")
+        } else {
+          button <- badge_button(ID_SG$REMOVE_SUBGROUP, subgroup_name, "Remove subgroup", "xmark")
+        }
+        badge_ui[[idx]] <- subgroup_pill(
+          subgroup_name,
+          subgroup_status,
+          button,
+          incorrect = subgroup_name %in% incorrect_subgroups
+        )
+      }
+
+      if (any(status != STATUS_SG$APPLIED)) {
+        actions_ui <- tags[["div"]](
+          class = "mt-2",
+          tags[["div"]](
+            style = "display:flex; gap: .25rem",
+            tags[["button"]](
+              type = "button",
+              class = "btn btn-sm btn-primary",
+              onclick = set_input_onclick_as_event(ID_SG$APPLY_SUBGROUPS, "true"),
+              "Apply changes"
+            ),
+            tags[["button"]](
+              type = "button",
+              class = "btn btn-sm btn-default",
+              onclick = set_input_onclick_as_event(ID_SG$DISCARD_SUBGROUP_CHANGES, "true"),
+              "Discard changes"
+            )
+          ),
+          tags[["small"]](class = "text-muted", "Applying reloads the app with these subgroups, here or in a new tab")
+        )
+      } else {
+        actions_ui <- NULL
+      }
+
+      shiny::tagList(
+        tags[["div"]](
+          class = "mt-2",
+          style = "display:flex; flex-wrap: wrap; gap: .25rem",
+          badge_ui
+        ),
+        actions_ui
       )
+    })
+
+    shiny::observeEvent(input[[ID_SG$REMOVE_SUBGROUP]], {
+      subgroup_name <- input[[ID_SG$REMOVE_SUBGROUP]]
+      shiny::req(checkmate::test_string(subgroup_name))
+      r_draft_subgroups <- draft_subgroups()
+      r_draft_subgroups[[subgroup_name]] <- NULL
+      draft_subgroups(r_draft_subgroups)
+    })
+
+    shiny::observeEvent(input[[ID_SG$RESTORE_SUBGROUP]], {
+      subgroup_name <- input[[ID_SG$RESTORE_SUBGROUP]]
+      shiny::req(checkmate::test_string(subgroup_name) && subgroup_name %in% names(subgroups))
+      r_draft_subgroups <- draft_subgroups()
+      r_draft_subgroups[[subgroup_name]] <- subgroups[[subgroup_name]]
+      draft_subgroups(r_draft_subgroups)
+    })
+
+    shiny::observeEvent(input[[ID_SG$DISCARD_SUBGROUP_CHANGES]], {
+      draft_subgroups(subgroups)
+    })
+
+    # `app_server_()` bookmarks the request and offers to open it here or in a new tab
+    shiny::observeEvent(input[[ID_SG$APPLY_SUBGROUPS]], {
+      requested_subgroups(draft_subgroups())
     })
 
     shiny::observe({
@@ -470,7 +581,7 @@ mod_subgroup_server <- function(id, selected_dataset_list, subject_filter_datase
         MSG_SG$SHOW_HIDE_DATASET_FILTERS,
         list(
           id = ns(ID_SG$FILTER),
-          hidden = setdiff(names(selected_dataset_list()), subject_filter_dataset_name)
+          hidden = setdiff(names(dataset_list), subject_filter_dataset_name)
         )
       )
     })
@@ -497,15 +608,16 @@ mod_subgroup_server <- function(id, selected_dataset_list, subject_filter_datase
       NULL
     }
 
-    # `r_filter_from_json_filter()` returns `NA` until the filter sends its state, `list(parsed, raw)` after
-    is_filter_ready <- function(x) is.list(x)
+    # `subgroup_filter()` stops silently until the filter sends a valid state
+    get_ready_subgroup_filter <- function() {
+      res <- tryCatch(subgroup_filter(), shiny.silent.error = function(e) NULL)
+      notify_and_early_out(!is.null(res), "Filter is not ready")
+      res
+    }
 
     shiny::observeEvent(input[[ID_SG$ASSIGN_BTN]], {
       idx <- as.integer(input[[ID_SG$ASSIGN_BTN]])
-      r_new_subgroup_filter <- subgroup_filter()
-      notify_and_early_out(is_filter_ready(r_new_subgroup_filter), "Filter is not ready")
-
-      new_assignment <- r_new_subgroup_filter[["raw"]]
+      new_assignment <- get_ready_subgroup_filter()[["json"]]
       current_assignments <- cat_assignments()
       current_assignments[[idx]] <- new_assignment
       cat_assignments(current_assignments)
@@ -526,16 +638,15 @@ mod_subgroup_server <- function(id, selected_dataset_list, subject_filter_datase
       } else {
         NULL
       }
-      subject_dataset <- selected_dataset_list()[[subject_filter_dataset_name]]
-      current_subgroups <- subgroups()
+      subject_dataset <- dataset_list[[subject_filter_dataset_name]]
+      current_subgroups <- draft_subgroups()
 
       name_errors <- validate_subgroup_name(r_subgroup_name, subject_dataset, subject_filter_dataset_name)
       notify_conditions_and_early_out(name_errors$get_errors())
 
       errors <- new_error_list()
       if (r_subgroup_cat_num == 2) {
-        r_subgroup_filter <- subgroup_filter()
-        notify_and_early_out(is_filter_ready(r_subgroup_filter), "Filter is not ready")
+        r_subgroup_filter <- get_ready_subgroup_filter()
 
         r_true_label <- if (checkmate::test_string(input[[get_cat_label_id(1)]], min.chars = 1)) {
           input[[get_cat_label_id(1)]]
@@ -548,7 +659,7 @@ mod_subgroup_server <- function(id, selected_dataset_list, subject_filter_datase
           "FALSE"
         }
 
-        json_subject_filter <- r_subgroup_filter[["raw"]]
+        json_subject_filter <- r_subgroup_filter[["json"]]
         cat_labels <- c(r_true_label, r_false_label)
         cat_filters <- c(json_subject_filter)
 
@@ -606,7 +717,7 @@ mod_subgroup_server <- function(id, selected_dataset_list, subject_filter_datase
       # Only the new subgroup: subgroups are applied independently of each other, and an existing one may not apply
       # to the current data (e.g. it was created on another dataset list), which must not block adding this one
       apply_check <- apply_subgroups(
-        selected_dataset_list(),
+        dataset_list,
         subject_filter_dataset_name,
         filter_key_var,
         new_subgroups[r_subgroup_name]
@@ -614,7 +725,7 @@ mod_subgroup_server <- function(id, selected_dataset_list, subject_filter_datase
 
       notify_conditions_and_early_out(apply_check[["error_list"]]$get_errors())
 
-      subgroups(new_subgroups)
+      draft_subgroups(new_subgroups)
 
       for (idx in seq_len(r_subgroup_cat_num - 1)) {
         shiny::updateTextInput(session = session, inputId = get_cat_label_id(idx), value = "")
@@ -628,12 +739,12 @@ mod_subgroup_server <- function(id, selected_dataset_list, subject_filter_datase
 
     #TODO: Export relevant values
     shiny::exportTestValues(
-      subgroups = subgroups
+      subgroups = requested_subgroups,
+      draft_subgroups = draft_subgroups
     )
 
     res <- list(
-      subgroups = subgroups,
-      set_incorrect_subgroups = incorrect_subgroups
+      subgroups = requested_subgroups
     )
 
     return(res)
