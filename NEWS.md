@@ -1,3 +1,34 @@
+# dv.manager 3.2.2-9003
+
+ - UI and functionality:
+   - A session loads one dataset list and applies its subgroups once, when it starts. Picking another dataset list or
+     applying subgroups bookmarks the app and offers to open the bookmark in this tab or in a new one
+   - The dataset list selector input id changes from `selector` to `dataset_list_selector`. Tests that switch the
+     dataset list with `set_inputs(selector = ...)` and bookmarks saved with earlier versions must use the new id
+   - `afmm[["url_parameters"]]` is removed, and the `data_name` URL parameter no longer selects the dataset list
+   - `afmm[["unfiltered_dataset_list_with_filter_info"]]` is kept for backward compatibility only, with the
+     `unfiltered_dataset_list`, `filter_info` and `get_filtered_dataset` fields. It will be removed in a future version
+   - `get_filtered_dataset()` and `get_filtered_dataset_list()` take `(dataset_list, filter_info, ...)`, and
+     `txt_tree_from_filter_info()` takes `(dataset_list, filter_info, json_filter)`, instead of
+     `unfiltered_dataset_list_with_filter_info`
+
+ - ODG:
+   - ODG elements must be chunks: `codegen[["pdf"]]` is a `function(header)` returning Rmd markup. A `codegen` given as
+     a shinymeta metareactive shows an error in the document, see `vignette("odg")`
+   - The document is PDF only, the ODG menu no longer has a format selection
+   - The document rebuilds the data with the same functions as the app (`prepare_dataset_list()`, `apply_subgroups()`,
+     `filter_info_from_json()`, `get_filtered_dataset_list()`). `load_fn` is copied whole, without its environment,
+     instead of its body
+   - The document variables are prefixed with `odg_`. Modules refer to them by the names in `afmm[["odg"]][["id"]]`:
+     `DATASET_LIST`, `FILTERED_DATASET_LIST`, `FILTER_KEY`, `FILTER_JSON`, `FILTER_INFO` and
+     `UNFILTERED_INFO_DATASET_LIST`. `SELECTED_DATASET_LIST` and `UNFILTERED_DATASET_LIST` are removed
+   - Exports `prepare_dataset_list()`, `filter_info_from_json()`, `odg_apply_subgroups()`,
+     `odg_unfiltered_dataset_list_with_filter_info()` and `format_date_range()` for the document
+
+ - Maintenance:
+   - Removes the `shinymeta` dependency
+   - Removes the defunct `session$userData$manager_utils$switch_tab`
+
 # dv.manager 3.2.2-9002
 
  - UI and functionality:
@@ -9,7 +40,7 @@
      `run_app` produces an error when a module id is `odg` or starts with `odg-`
    - `filtered dataset list` is always included
    - Adds `fvextra`, to the template
-   - ODG vignette describes the document contents and chunk labelling conventions    
+   - ODG vignette describes the document contents and chunk labelling conventions 
 
 # dv.manager 3.2.2-9001
 

@@ -6,6 +6,7 @@ app_server <- function(input = NULL, output = NULL, session = NULL) {
     "filter_key" = get_config("filter_key"),
     "startup_msg" = get_config("startup_msg"),
     "reload_period" = get_config("reload_period"),
+    "filter_default_state" = get_config("filter_default_state"),
     "enable_subgroup" = get_config("subgroup")[["enable"]],
     "enable_odg" = get_config("odg")[["enable"]],
     "onBookmarked" = function(...) shiny::onBookmarked(...)
@@ -22,6 +23,7 @@ app_server_module <- function(id) {
     "filter_key" = get_config("filter_key"),
     "startup_msg" = get_config("startup_msg"),
     "reload_period" = get_config("reload_period"),
+    "filter_default_state" = get_config("filter_default_state"),
     "enable_subgroup" = get_config("subgroup")[["enable"]],
     "enable_odg" = get_config("odg")[["enable"]]
   )
@@ -168,7 +170,8 @@ app_server_ <- function(input, output, session, opts) {
 
   json_filter <- new_filter_server(
     ID$FILTER,
-    dataset_list
+    dataset_list,
+    state = opts[["filter_default_state"]]
   )
 
   filter_info <- shiny::reactive({

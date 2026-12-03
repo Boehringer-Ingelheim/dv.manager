@@ -905,32 +905,15 @@ add_blockly_dependency <- function() {
   )
 }
 
-new_filter_ui <- function(id, subject_dataset_name, state = NULL, saved_states = NULL) {
+new_filter_ui <- function(id, subject_dataset_name) {
   ns <- shiny::NS(id)
 
-  # JSONify null
-  state <- state %||% "null"
-  saved_states <- saved_states %||% "null"
-  check_parsable_json_input(state)
-  check_parsable_json_input(saved_states)
-
-  filter_bookmark <- shiny::restoreInput(ns(ID$FILTER_STATE_JSON_INPUT), state)
-  saved_states_bookmark <- shiny::restoreInput(ns(ID$SAVED_FILTER_STATE_JSON_MSG_INPUT), saved_states)
-  filter_mode <- shiny::restoreInput(ns(ID$FILTER_MODE_INPUT), "Basic")
-
-  log_inform(paste("Loading state", filter_bookmark))
-  log_inform(paste("Loading saved states", saved_states_bookmark))
-
-  # FIXME: Bookmark-restored values should pass via data attribute
   init_tag <- shiny::tags[["script"]](
     shiny::HTML(
       sprintf(
-        "dv_filter.init('%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s')",
+        "dv_filter.init('%s', '%s', '%s', '%s', '%s', '%s', '%s')",
         escape_js_string(id),
-        escape_js_string(filter_bookmark),
-        escape_js_string(saved_states_bookmark),
         escape_js_string(subject_dataset_name),
-        escape_js_string(filter_mode),
         escape_js_string(ns(ID$FILTER_STATE_JSON_INPUT)),
         escape_js_string(ns(ID$SAVED_FILTER_STATE_JSON_MSG_INPUT)),
         escape_js_string(ns(ID$FILTER_MODE_INPUT)),
@@ -1000,8 +983,16 @@ filter_info_from_json <- function(dataset_list, json_filter, filter_key_var) {
 new_filter_server <- function(
   id,
   dataset_list,
-  skip_dataset_filters = FALSE
+  skip_dataset_filters = FALSE,
+  state = NULL,
+  saved_states = NULL
 ) {
+  # JSONify null
+  state <- state %||% "null"
+  saved_states <- saved_states %||% "null"
+  check_parsable_json_input(state)
+  check_parsable_json_input(saved_states)
+
   mod <- function(input, output, session) {
     shiny::setBookmarkExclude(
       c(
@@ -1024,6 +1015,15 @@ new_filter_server <- function(
       # Not convinced as it is removed somewhere else (app_server) (gvbu)
       session[["sendCustomMessage"]]("dv_manager_show_overlay", list(message = "Setting up filter"))
 
+      # `shiny::testServer()` sessions have no restore context
+      bmk_input <- if (is.null(session$restoreContext)) list() else session$restoreContext$asList()[["input"]]
+      filter_bookmark <- bmk_input[[ns(ID$FILTER_STATE_JSON_INPUT)]] %||% state
+      saved_states_bookmark <- bmk_input[[ns(ID$SAVED_FILTER_STATE_JSON_MSG_INPUT)]] %||% saved_states
+      filter_mode <- bmk_input[[ns(ID$FILTER_MODE_INPUT)]] %||% "Basic"
+
+      log_inform(paste("Loading state", filter_bookmark))
+      log_inform(paste("Loading saved states", saved_states_bookmark))
+
       log_inform(paste0("Preparing init message for: ", ns_id))
       dataset_list_name <- attr(dataset_list, "dataset_list_name")
       current_dataset_lists <- stats::setNames(list(dataset_list), dataset_list_name)
@@ -1032,12 +1032,15 @@ new_filter_server <- function(
         id = ns_id,
         dataset_list_name = attr(dataset_list, "dataset_list_name"),
         dataset_lists_filter_data = serialize_filter_data_to_client_bin64(current_dataset_lists),
-        skip_dataset_filters = skip_dataset_filters
+        skip_dataset_filters = skip_dataset_filters,
+        state = filter_bookmark,
+        saved_states = saved_states_bookmark,
+        filter_mode = filter_mode
       )
 
       log_inform(paste0("Sending init message for: ", ns_id))
       session[["sendCustomMessage"]](
-        "init_filter",
+        "init_filter_data_and_state",
         msg
       )
     })

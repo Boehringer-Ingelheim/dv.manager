@@ -2256,7 +2256,8 @@ let FC = {
   },
   EVENT: {
     NEW_FILTER_VALUE: "new_filter_value",
-    REQUESTED_REDRAW: "requested_redraw"
+    REQUESTED_REDRAW: "requested_redraw",
+    RECEIVED_STATE: "received_state"
   },
   ATTRIBUTE: {
     ROOT: "data-root",
@@ -2333,15 +2334,8 @@ let init_filter_property_field = function(el) {
   get_root_el(el)[FC.PROPERTY.FIELD] = {};
 }
 
-const init = function (root_id, filter_state_json, saved_filter_states_json, subject_dataset_name, filter_mode, filter_state_json_input_id, saved_filter_state_json_msg_input_id, filter_mode_input_id, export_button_id, filter_log_input_id) {  
-  let filter_state = JSON.parse(filter_state_json);
-  let saved_filter_states = JSON.parse(saved_filter_states_json);
-
+const init = function (root_id, subject_dataset_name, filter_state_json_input_id, saved_filter_state_json_msg_input_id, filter_mode_input_id, export_button_id, filter_log_input_id) {
   __logger("Filter shiny id: " + root_id);
-  __logger(`Initial filter state:`);
-  __logger(filter_state_json);
-  __logger(`Initial saved states:`);
-  __logger(saved_filter_states);
 
   let root_el = document.getElementById(root_id);
   __logger("root el for " + root_id);
@@ -2352,8 +2346,9 @@ const init = function (root_id, filter_state_json, saved_filter_states_json, sub
   }
 
   init_filter_property_field(root_el);
-  set_filter_property(root_el, FC.PROPERTY.STATE, filter_state);
-  set_filter_property(root_el, FC.PROPERTY.SAVED_STATES, !saved_filter_states ? [] : saved_filter_states);
+  // Empty until the server sends the restored ones in `init_filter_data_and_state`
+  set_filter_property(root_el, FC.PROPERTY.STATE, null);
+  set_filter_property(root_el, FC.PROPERTY.SAVED_STATES, []);
   set_filter_property(root_el, FC.PROPERTY.SUBJECT_DATASET_NAME, subject_dataset_name);
   
   let top_control_container = document.createElement(FC.TAG.TOP_CONTROL_CONTAINER);
@@ -2454,13 +2449,7 @@ const init = function (root_id, filter_state_json, saved_filter_states_json, sub
 
   static_ret[FC.MODE.BLOCKLY] = blockly_static_init(blockly_div, root_id);
   set_filter_property(root_el, FC.PROPERTY.STATIC_RET, static_ret);
- 
-  if (filter_mode !== FC.MODE.SIMPLE && filter_mode !== FC.MODE.BLOCKLY) {
-    console.warn("Unknown filter mode '" + filter_mode + "', falling back to " + FC.MODE.SIMPLE);
-    filter_mode = FC.MODE.SIMPLE;
-  }
-  
-  select.value = filter_mode;
+
   set_filter_property(root_el, FC.PROPERTY.FILTER_MODE, select.value);
 
   let dev_current_filter_div;
@@ -2605,13 +2594,14 @@ const init = function (root_id, filter_state_json, saved_filter_states_json, sub
     };
   });
 
-  // First call with no event on init.
-  render_saved_states(get_filter_property(root_el, FC.PROPERTY.SAVED_STATES));
-
-  Shiny.initializedPromise.then(() => { // Otherwise Shiny is not ready to send input values
-    send_saved_states(get_filter_property(root_el, FC.PROPERTY.SAVED_STATES));
+  // `init_filter_data_and_state` has set the restored mode and saved states
+  root_el.addEventListener(FC.EVENT.RECEIVED_STATE, function(){
+    select.value = get_filter_property(root_el, FC.PROPERTY.FILTER_MODE);
+    let saved_states = get_filter_property(root_el, FC.PROPERTY.SAVED_STATES);
+    render_saved_states(saved_states);
+    send_saved_states(saved_states);
   });
-  
+
 };
 
 let baked_update_filter_result_handler = function (msg) {
@@ -2653,17 +2643,32 @@ let baked_show_hide_dataset_filters_handlers = function (msg) {
   show_hide_dataset_filters_handler(msg, root_el);
 };
 
-let baked_init_filter_handler = function(msg) {            
+let baked_init_filter_data_and_state_handler = function(msg) {
   let root_el = get_root_el_by_id(msg.id);
   if (!root_el) {
     console.error("Root el: " + msg.id + " not found");
     return;
-  }  
+  }
     let dataset_lists_filter_data = deserialize_b64_filter_data(msg.dataset_lists_filter_data);
     set_filter_property(root_el, FC.PROPERTY.DATA, dataset_lists_filter_data);
     set_filter_property(root_el, FC.PROPERTY.DATASET_LIST_NAME, msg.dataset_list_name);
     set_filter_property(root_el, FC.PROPERTY.SKIP_DATASET_FILTERS, msg.skip_dataset_filters);
-    
+
+    __logger(`Initial filter state:`);
+    __logger(msg.state);
+    __logger(`Initial saved states:`);
+    __logger(msg.saved_states);
+    let saved_filter_states = JSON.parse(msg.saved_states);
+    let received_filter_mode = msg.filter_mode;
+    if (received_filter_mode !== FC.MODE.SIMPLE && received_filter_mode !== FC.MODE.BLOCKLY) {
+      console.warn("Unknown filter mode '" + received_filter_mode + "', falling back to " + FC.MODE.SIMPLE);
+      received_filter_mode = FC.MODE.SIMPLE;
+    }
+    set_filter_property(root_el, FC.PROPERTY.STATE, JSON.parse(msg.state));
+    set_filter_property(root_el, FC.PROPERTY.SAVED_STATES, !saved_filter_states ? [] : saved_filter_states);
+    set_filter_property(root_el, FC.PROPERTY.FILTER_MODE, received_filter_mode);
+    root_el.dispatchEvent(new Event(FC.EVENT.RECEIVED_STATE, { bubbles: true }));
+
     let dataset_list_data = dataset_lists_filter_data;    
     let dataset_list_name = msg.dataset_list_name;
     let subject_filter_dataset_name = get_filter_property(root_el, FC.PROPERTY.SUBJECT_DATASET_NAME);
@@ -2697,7 +2702,7 @@ let register_shiny_handlers = function () {
   Shiny.addCustomMessageHandler("update_data", update_data);
   Shiny.addCustomMessageHandler("request_dataset_filter_state", request_dataset_filter_state);
   Shiny.addCustomMessageHandler("show_hide_dataset_filters", baked_show_hide_dataset_filters_handlers);
-  Shiny.addCustomMessageHandler("init_filter", baked_init_filter_handler);
+  Shiny.addCustomMessageHandler("init_filter_data_and_state", baked_init_filter_data_and_state_handler);
 };
 
 register_shiny_handlers();

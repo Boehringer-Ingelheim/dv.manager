@@ -28,8 +28,6 @@ app_ui <- function(request_id) {
   dataset_lists <- get_config("afmm_static")[["data"]]
   module_info <- get_config("module_info")
   subject_filter_dataset_name <- get_config("filter_dataset_name")
-
-  filter_default_state <- get_config("filter_default_state")
   enable_subgroup <- get_config("subgroup")[["enable"]]
 
   log_inform(sprintf("Available modules (N): %d", length(module_info[["ui"]])))
@@ -39,7 +37,7 @@ app_ui <- function(request_id) {
     filter_ui <- shiny::tabsetPanel(
       shiny::tabPanel(
         title = "Filter",
-        new_filter_ui(ns(ID$FILTER), subject_filter_dataset_name, state = filter_default_state)
+        new_filter_ui(ns(ID$FILTER), subject_filter_dataset_name)
       ),
       shiny::tabPanel(
         title = "Subgroup",
@@ -47,7 +45,7 @@ app_ui <- function(request_id) {
       )
     )
   } else {
-    filter_ui <- new_filter_ui(ns(ID$FILTER), subject_filter_dataset_name, state = filter_default_state)
+    filter_ui <- new_filter_ui(ns(ID$FILTER), subject_filter_dataset_name)
   }
 
   collapsable_ui <-

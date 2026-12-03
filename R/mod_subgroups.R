@@ -254,7 +254,7 @@ mod_subgroup_ui <- function(id, subject_filter_dataset_name) {
       shiny::actionButton(ns(ID_SG$ADD_SUBGROUP), label = "Add subgroup", class = "btn-sm", style = "flex: 2;"),
       shiny::uiOutput(ns(ID_SG$SUBGROUPS))
     ),
-    new_filter_ui(ns(ID_SG$FILTER), subject_filter_dataset_name, state = NULL)
+    new_filter_ui(ns(ID_SG$FILTER), subject_filter_dataset_name)
   )
 }
 
