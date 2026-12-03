@@ -15,21 +15,6 @@ app_server <- function(input = NULL, output = NULL, session = NULL) {
   app_server_(input, output, session, opts)
 }
 
-app_server_module <- function(id) {
-  opts <- list(
-    "afmm_static" = get_config("afmm_static"),
-    "module_info" = get_config("module_info"),
-    "filter_dataset_name" = get_config("filter_dataset_name"),
-    "filter_key" = get_config("filter_key"),
-    "startup_msg" = get_config("startup_msg"),
-    "reload_period" = get_config("reload_period"),
-    "filter_default_state" = get_config("filter_default_state"),
-    "enable_subgroup" = get_config("subgroup")[["enable"]],
-    "enable_odg" = get_config("odg")[["enable"]]
-  )
-  shiny::moduleServer(id = id, module = function(input, output, session) app_server_(input, output, session, opts))
-}
-
 app_server_ <- function(input, output, session, opts) {
   ns <- session[["ns"]]
 
