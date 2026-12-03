@@ -1011,8 +1011,19 @@ check_filter_state <- function(json_filter, dataset_list, filter_key_var) {
   # if (!isTRUE(from_filter_validate(json_filter))) {
   #   return("It is not a filter state.")
   # }
-  # Some non-schema compliant json will pass but they should be harmless. Most of them will be created in app so
-  # they should not be a problem therefore the block above is replaced by the block below.
+  # get_filter_info_sep() rejects most non-schema compliant states.
+  # Some  json will pass but they should be harmless (app starts and nothing is broken).
+  # They should be hand-modified, the app does not produce them:
+  # - extra fields
+  # - a non-string `dataset_list_name`
+  # - `null` in `values`
+  # - `children` as an object ("cannot be represented"),
+  # - `values` as a string or numbers insted of arrays (selects nothing).
+  #
+  # The only thing passing that would break the app is A non-list element (something that is not an object {...})
+  # would error before the function's `tryCatch()`.
+  # That can be covered by the check below.
+
   if (!is.list(r_filter[["parsed"]])) {
     return("It is not a filter state.")
   }
