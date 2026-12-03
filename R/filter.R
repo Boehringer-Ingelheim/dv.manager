@@ -9,7 +9,10 @@ serialize_filter_data_to_client_bin64 <- function(x) {
   ..t$add_period("jsonlite::base64_enc(bin)", FALSE)
   enc
 }
-deserialize_filter_state_from_client <- fromJSON
+
+deserialize_filter_state_from_client <- function(x) {
+  jsonlite::parse_json(x, simplifyVector = TRUE, simplifyDataFrame = FALSE)
+}
 
 FC <- poc(
   KIND = poc(
