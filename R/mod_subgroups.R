@@ -282,37 +282,49 @@ validate_subgroup_name <- function(subgroup_name, subject_dataset, subject_filte
 #' @param subgroups Named list of subgroup definitions (`label`, `cat_labels`, `cat_filters`).
 #' @export
 apply_subgroups <- (function(dataset_list, subject_filter_dataset_name, filter_key_var, subgroups) {
-  subject_dataset <- dataset_list[[subject_filter_dataset_name]]
   error_list <- new_error_list()
-  correct_subgroups <- names(subgroups)
-  dataset_list_name <- attr(dataset_list, "dataset_list_name")
 
-  for (subgroup_idx in seq_along(subgroups)) {
-    name <- names(subgroups)[[subgroup_idx]]
-    label <- subgroups[[subgroup_idx]][["label"]]
-    cat_labels <- subgroups[[subgroup_idx]][["cat_labels"]]
-    cat_filters <- subgroups[[subgroup_idx]][["cat_filters"]]
-    log_inform(sprintf("Adding subgroup: %s", name))
+  if (length(subgroups) == 0) {
+    res <-
+      list(
+        result = safe_list(
+          dataset_list = dataset_list,
+          correct_subgroups = character(0),
+          incorrect_subgroups = character(0)
+        ),
+        error_list = error_list
+      )
+  } else {
+    subject_dataset <- dataset_list[[subject_filter_dataset_name]]
+    correct_subgroups <- names(subgroups)
+    dataset_list_name <- attr(dataset_list, "dataset_list_name")
 
-    categorized_subject_mask <- rep_len(FALSE, nrow(subject_dataset))
-    # `error_list` collects the errors of all subgroups, this flag only those of the current one
-    found_error <- FALSE
+    for (subgroup_idx in seq_along(subgroups)) {
+      name <- names(subgroups)[[subgroup_idx]]
+      label <- subgroups[[subgroup_idx]][["label"]]
+      cat_labels <- subgroups[[subgroup_idx]][["cat_labels"]]
+      cat_filters <- subgroups[[subgroup_idx]][["cat_filters"]]
+      log_inform(sprintf("Adding subgroup: %s", name))
 
-    if (name %in% names(subject_dataset)) {
-      error_list$push(sprintf(
-        "Skipping subgroup: `%s`. It is already a column name in the dataset `%s`.",
-        name,
-        subject_filter_dataset_name
-      ))
-      found_error <- TRUE
-    } else if (any(duplicated(cat_labels))) {
-      error_list$push(sprintf("Skipping subgroup: `%s`. Category labels are duplicated.", name))
-      found_error <- TRUE
-    } else {
-      new_var <- rep_len(NA_character_, nrow(subject_dataset))
+      categorized_subject_mask <- rep_len(FALSE, nrow(subject_dataset))
+      # `error_list` collects the errors of all subgroups, this flag only those of the current one
+      found_error <- FALSE
 
-      for (cat_idx in seq_along(cat_filters)) {
-        # Others will be treated separately
+      if (name %in% names(subject_dataset)) {
+        error_list$push(sprintf(
+          "Skipping subgroup: `%s`. It is already a column name in the dataset `%s`.",
+          name,
+          subject_filter_dataset_name
+        ))
+        found_error <- TRUE
+      } else if (any(duplicated(cat_labels))) {
+        error_list$push(sprintf("Skipping subgroup: `%s`. Category labels are duplicated.", name))
+        found_error <- TRUE
+      } else {
+        new_var <- rep_len(NA_character_, nrow(subject_dataset))
+
+        for (cat_idx in seq_along(cat_filters)) {
+          # Others will be treated separately
         category_label <- cat_labels[[cat_idx]]
         category_filter <- cat_filters[[cat_idx]]
         log_inform(sprintf("Adding category: %s", category_label))
@@ -324,49 +336,49 @@ apply_subgroups <- (function(dataset_list, subject_filter_dataset_name, filter_k
         # between data updates
         category_subjects <- tryCatch(
           create_subject_filter_info(dataset_list, parsed_category_filter, filter_key_var)[["subjects"]],
-          error = function(e) e
-        )
-        if (inherits(category_subjects, "error")) {
-          error_list$push(sprintf(
-            "Skipping subgroup: `%s`. Generic filtering error: `%s`.",
-            name,
-            conditionMessage(category_subjects)
-          ))
-          found_error <- TRUE
-          break
+            error = function(e) e
+          )
+          if (inherits(category_subjects, "error")) {
+            error_list$push(sprintf(
+              "Skipping subgroup: `%s`. Generic filtering error: `%s`.",
+              name,
+              conditionMessage(category_subjects)
+            ))
+            found_error <- TRUE
+            break
+          }
+
+          category_mask <- subject_dataset[[filter_key_var]] %in% category_subjects
+
+          if (any(categorized_subject_mask & category_mask)) {
+            error_list$push(sprintf("Subgroup: `%s` has at least one subject in two categories", name))
+            found_error <- TRUE
+            break
+          }
+
+          new_var[category_mask] <- category_label
+          categorized_subject_mask <- categorized_subject_mask | category_mask
         }
 
-        category_mask <- subject_dataset[[filter_key_var]] %in% category_subjects
-
-        if (any(categorized_subject_mask & category_mask)) {
-          error_list$push(sprintf("Subgroup: `%s` has at least one subject in two categories", name))
-          found_error <- TRUE
-          break
+        if (!found_error) {
+          other_category_label <- cat_labels[[length(cat_labels)]]
+          other_category_mask <- !categorized_subject_mask
+          new_var[other_category_mask] <- other_category_label
+          subject_dataset[[name]] <- factor(new_var, levels = cat_labels)
+          attr(subject_dataset[[name]], "label") <- label
         }
-
-        new_var[category_mask] <- category_label
-        categorized_subject_mask <- categorized_subject_mask | category_mask
       }
 
-      if (!found_error) {
-        other_category_label <- cat_labels[[length(cat_labels)]]
-        other_category_mask <- !categorized_subject_mask
-        new_var[other_category_mask] <- other_category_label
-        subject_dataset[[name]] <- factor(new_var, levels = cat_labels)
-        attr(subject_dataset[[name]], "label") <- label
+      if (found_error) {
+        correct_subgroups <- setdiff(correct_subgroups, name)
       }
     }
 
-    if (found_error) {
-      correct_subgroups <- setdiff(correct_subgroups, name)
-    }
-  }
+    dataset_list[[subject_filter_dataset_name]] <- subject_dataset
+    incorrect_subgroups <- setdiff(names(subgroups), correct_subgroups)
+    attr(dataset_list, "dataset_list_name") <- dataset_list_name
 
-  dataset_list[[subject_filter_dataset_name]] <- subject_dataset
-  incorrect_subgroups <- setdiff(names(subgroups), correct_subgroups)
-  attr(dataset_list, "dataset_list_name") <- dataset_list_name
-  return(
-    list(
+    res <- list(
       result = safe_list(
         dataset_list = dataset_list,
         correct_subgroups = correct_subgroups,
@@ -374,7 +386,9 @@ apply_subgroups <- (function(dataset_list, subject_filter_dataset_name, filter_k
       ),
       error_list = error_list
     )
-  )
+  }
+
+  return(res)
 }) |>
   shiny::maskReactiveContext()
 
@@ -431,9 +445,16 @@ mod_subgroup_server <- function(
     subgroup_filter <- new_filter_server(
       ID_SG$FILTER,
       dataset_list,
-      subject_filter_dataset_name,
-      filter_key_var,
       skip_dataset_filters = TRUE
+    )
+
+    observe_filter_row_count(
+      ID_SG$FILTER,
+      shiny::reactive({
+        filter_info <- filter_info_from_json(dataset_list, subgroup_filter(), filter_key_var)
+        shiny::req(!filter_info[["error_list"]]$any())
+        filter_info[["result"]][["filter_info"]]
+      })
     )
 
     # No onRestore(), `app_server_()` reads the bookmarked subgroups before the module starts
@@ -608,16 +629,17 @@ mod_subgroup_server <- function(
       NULL
     }
 
-    # `subgroup_filter()` stops silently until the filter sends a valid state
-    get_ready_subgroup_filter <- function() {
-      res <- tryCatch(subgroup_filter(), shiny.silent.error = function(e) NULL)
-      notify_and_early_out(!is.null(res), "Filter is not ready")
-      res
+    # The filter state, once the filter has sent one that applies to `dataset_list`
+    get_ready_subgroup_filter_json <- function() {
+      json <- subgroup_filter()
+      filter_info <- filter_info_from_json(dataset_list, json, filter_key_var)
+      notify_and_early_out(!filter_info[["error_list"]]$any(), "Filter is not ready")
+      json
     }
 
     shiny::observeEvent(input[[ID_SG$ASSIGN_BTN]], {
       idx <- as.integer(input[[ID_SG$ASSIGN_BTN]])
-      new_assignment <- get_ready_subgroup_filter()[["json"]]
+      new_assignment <- get_ready_subgroup_filter_json()
       current_assignments <- cat_assignments()
       current_assignments[[idx]] <- new_assignment
       cat_assignments(current_assignments)
@@ -646,7 +668,7 @@ mod_subgroup_server <- function(
 
       errors <- new_error_list()
       if (r_subgroup_cat_num == 2) {
-        r_subgroup_filter <- get_ready_subgroup_filter()
+        json_subject_filter <- get_ready_subgroup_filter_json()
 
         r_true_label <- if (checkmate::test_string(input[[get_cat_label_id(1)]], min.chars = 1)) {
           input[[get_cat_label_id(1)]]
@@ -659,7 +681,6 @@ mod_subgroup_server <- function(
           "FALSE"
         }
 
-        json_subject_filter <- r_subgroup_filter[["json"]]
         cat_labels <- c(r_true_label, r_false_label)
         cat_filters <- c(json_subject_filter)
 

@@ -64,7 +64,6 @@ local({
     expect_identical(res[["selected"]], logical(0))
     html <- as.character(res[["modal_dialog"]])
     expect_true(grepl(ODG$MSG$NOTHING_TO_GENERATE, html, fixed = TRUE))
-    expect_false(grepl("output_format", html, fixed = TRUE))
     expect_false(grepl(ODG$ID$FILE_NAME, html, fixed = TRUE))
     expect_false(grepl("shiny-download-link", html, fixed = TRUE))
   })
@@ -76,7 +75,7 @@ local({
     html <- as.character(res[["modal_dialog"]])
     expect_true(grepl("Module 1", html, fixed = TRUE))
     expect_true(grepl("Module 2", html, fixed = TRUE))
-    expect_true(grepl("output_format", html, fixed = TRUE))
+    expect_true(grepl(ODG$ID$FILE_NAME, html, fixed = TRUE))
   })
 
   test_that("build_odg_modal_ui switches escape the module id in their JS string", {

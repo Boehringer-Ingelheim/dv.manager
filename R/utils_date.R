@@ -62,3 +62,15 @@ get_date_range <- function(x) {
 
   return(date_range)
 }
+
+#' @describeIn odg_exported_functions Format the `date_range` attribute that `add_date_range()` sets, as the app
+#'   header shows it. Returns a single string.
+#' @param date_range `[POSIXct(2)]` As set by `add_date_range()`.
+#' @export
+format_date_range <- function(date_range) {
+  if (any(is.na(date_range))) {
+    return("Date unavailable")
+  }
+  dr <- format(date_range, "%Y-%b-%d (%Z)")
+  if (dr[1] != dr[2]) sprintf("%s - %s", dr[1], dr[2]) else dr[1]
+}

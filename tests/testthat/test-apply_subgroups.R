@@ -65,50 +65,58 @@ local({
     }
   )
 
-  # The code of the output documentation, with the data `load_fn` would reload replaced by `doc_dataset_list`
+  # As `run_app()` and `app_server_()` prepare it, the document rebuilds it from `load_fn`
+  app_selected_dataset_list <- local({
+    dl <- dataset_list
+    attr(dl[["adsl"]], "meta") <- list(mtime = as.POSIXct("2026-01-01", tz = "UTC"))
+    dl <- add_date_range(from_char_vars_to_factor_vars_dataset_list(dl))
+    attr(dl, "dataset_list_name") <- "DL"
+    dl
+  })
+
+  # The filtered dataset list of the app and of the document, `doc_dataset_list` standing in for what `load_fn` returns
   doc_filtered_dataset_list <- function(subgroups, doc_dataset_list) {
-    module_info <- resolve_module_list(list())
-    testing_options <- list(
-      afmm_static = list(data = list(DL = dataset_list), module_names = module_info[["module_name"]]),
-      filter_dataset_name = "adsl",
-      module_info = module_info,
-      filter_key = "USUBJID",
-      filter_info = list(filter_default_state = NULL),
-      enable_subgroup = TRUE
-    )
     empty_filter <- paste0(
       '{"filters": {"datasets_filter": {"children": []}, "subject_filter": {"children": []}},',
       ' "dataset_list_name": "DL"}'
     )
 
-    res <- NULL
-    shiny::testServer(app_server_test(testing_options), {
-      session$setInputs(!!ID$DATASET_LIST_SELECTOR := "DL")
-      subgroups[["subgroups"]](!!subgroups)
-      # The filter info only updates when the filter sends its state, which the filter does after subgroups change
-      session$setInputs(`filter-filter_state_json_input` = empty_filter)
+    # As `app_server_()` applies the subgroups at the start of the session and then the filter
+    res_apply_subgroups <- apply_subgroups(app_selected_dataset_list, "adsl", "USUBJID", subgroups)
+    app_dataset_list <- res_apply_subgroups[["result"]][["dataset_list"]]
+    filter_info <- combine_filter_info(
+      get_filter_info(app_dataset_list, r_filter_from_json_filter(empty_filter, "main_server"), "USUBJID")
+    )
 
-      ec <- shinymeta::newExpansionContext()
-      ec$substituteMetaReactive(selected_dataset_list, function() shinymeta::metaExpr(doc_dataset_list))
-      code <- shinymeta::expandChain(invisible(filtered_dataset_list()), .expansionContext = ec) |>
-        shinymeta::formatCode(formatter = format_odg_code, width = 400L) |>
-        as.character() |>
-        paste(collapse = "\n")
+    code <- build_odg_data_code(
+      load_fn = function() doc_dataset_list,
+      dataset_list_name = "DL",
+      subject_filter_dataset_name = "adsl",
+      filter_key_var = "USUBJID",
+      subgroups = subgroups,
+      incorrect_subgroups = res_apply_subgroups[["result"]][["incorrect_subgroups"]],
+      filter_json = empty_filter
+    )
+    # Outside the package namespace, as when the Rmd from the zip is knitted again
+    doc_env <- new.env(parent = globalenv())
+    doc_env[["doc_dataset_list"]] <- doc_dataset_list
 
-      doc_env <- new.env(parent = globalenv())
-      doc_env[["doc_dataset_list"]] <- !!doc_dataset_list
-      res <<- list(
-        app = filtered_dataset_list(),
-        doc = tryCatch(eval(parse(text = code), envir = doc_env), error = function(e) e)
+    list(
+      app = get_filtered_dataset_list(app_dataset_list, filter_info[["result"]][["filter_info"]]),
+      doc = tryCatch(
+        {
+          eval(parse(text = code), envir = doc_env)
+          doc_env[[ODG$VARNAME$FILTERED_DATASET_LIST]]
+        },
+        error = function(e) e
       )
-    }) |> rlang::inject()
-    res
+    )
   }
 
   test_that("the generated code keeps the subgroups the app left out when the data is the same", {
     res <- doc_filtered_dataset_list(
       list(valid = subgroup(range_json("AGE", 0, 30)), failing = subgroup(range_json("MISSING", 0, 30))),
-      doc_dataset_list = dataset_list
+      doc_dataset_list = app_selected_dataset_list
     )
 
     expect_identical(names(res[["app"]][["adsl"]]), c("USUBJID", "AGE", "valid"))
@@ -117,7 +125,7 @@ local({
 
   test_that("the generated code stops when the subgroups do not apply to the reloaded data as in the app", {
     # `load_fn` reloads the data in the document, here without the variable a subgroup is defined on
-    reloaded_dataset_list <- dataset_list
+    reloaded_dataset_list <- app_selected_dataset_list
     reloaded_dataset_list[["adsl"]][["AGE"]] <- NULL
 
     res <- doc_filtered_dataset_list(list(valid = subgroup(range_json("AGE", 0, 30))), reloaded_dataset_list)

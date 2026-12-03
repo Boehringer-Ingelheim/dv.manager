@@ -1,7 +1,7 @@
 local({
   make_element <- function(
     id = "mod1-el1",
-    kind = "default",
+    kind = ODG$ELEMENT_KIND$CHUNK,
     label = "Element 1",
     module_name = "Module 1",
     is_first_module_element = TRUE,
@@ -19,53 +19,21 @@ local({
     )
   }
 
-  test_that("odg_element_formatters formats PDF default elements, with a section header only for the first element", {
-    formatters <- ODG_ELEMENT_FORMATTERS
-
-    first <- formatters[[ODG$OUTPUT_FORMAT$PDF]][[ODG$ELEMENT_KIND$DEFAULT]](
-      make_element(is_first_module_element = TRUE)
-    )
-    later <- formatters[[ODG$OUTPUT_FORMAT$PDF]][[ODG$ELEMENT_KIND$DEFAULT]](
-      make_element(is_first_module_element = FALSE)
-    )
-
-    expect_snapshot(cat(first))
-    expect_snapshot(cat(later))
+  test_that("odg_element_formatters writes a section header only for the first element of a module", {
+    header <- ODG_ELEMENT_FORMATTERS[["header"]]
+    expect_snapshot(cat(header(make_element(is_first_module_element = TRUE))))
+    expect_snapshot(cat(header(make_element(is_first_module_element = FALSE))))
   })
 
-  test_that("odg_element_formatters wraps PDF tables in a wide page", {
-    formatters <- ODG_ELEMENT_FORMATTERS
-
-    out <- formatters[[ODG$OUTPUT_FORMAT$PDF]][[ODG$ELEMENT_KIND$TABLE]](
-      make_element(kind = ODG$ELEMENT_KIND$TABLE)
+  test_that("odg_element_formatters inserts chunks as they are, they hold their own header", {
+    out <- ODG_ELEMENT_FORMATTERS[[ODG$ELEMENT_KIND$CHUNK]](
+      make_element(kind = ODG$ELEMENT_KIND$CHUNK, code = "chunk markup")
     )
-    expect_snapshot(cat(out))
+    expect_identical(out, "chunk markup")
   })
 
-  test_that("odg_element_formatters flags PDF errors with alertwarning", {
-    formatters <- ODG_ELEMENT_FORMATTERS
-
-    out <- formatters[[ODG$OUTPUT_FORMAT$PDF]][[ODG$ELEMENT_KIND$ERROR]](
-      make_element(kind = ODG$ELEMENT_KIND$ERROR, code = "boom")
-    )
-    expect_snapshot(cat(out))
-  })
-
-  test_that("odg_element_formatters formats HTML elements, and table delegates to default", {
-    formatters <- ODG_ELEMENT_FORMATTERS
-    el <- make_element()
-
-    default_out <- formatters[[ODG$OUTPUT_FORMAT$HTML]][[ODG$ELEMENT_KIND$DEFAULT]](el)
-    table_out <- formatters[[ODG$OUTPUT_FORMAT$HTML]][[ODG$ELEMENT_KIND$TABLE]](el)
-
-    expect_snapshot(cat(default_out))
-    expect_snapshot(cat(table_out))
-  })
-
-  test_that("odg_element_formatters flags HTML errors with an alert div", {
-    formatters <- ODG_ELEMENT_FORMATTERS
-
-    out <- formatters[[ODG$OUTPUT_FORMAT$HTML]][[ODG$ELEMENT_KIND$ERROR]](
+  test_that("odg_element_formatters flags errors with alertwarning", {
+    out <- ODG_ELEMENT_FORMATTERS[[ODG$ELEMENT_KIND$ERROR]](
       make_element(kind = ODG$ELEMENT_KIND$ERROR, code = "boom")
     )
     expect_snapshot(cat(out))
@@ -85,13 +53,14 @@ local({
     footer = "FIXTURE_FOOTER_TEMPLATE"
   )
 
-  test_that("build_odg_rmd assembles an HTML document from all pieces, in order", {
+  test_that("build_odg_rmd assembles the document from all pieces, in order", {
     elements <- list(
       make_element(
         id = "mod1-el1",
-        kind = ODG$ELEMENT_KIND$DEFAULT,
+        kind = ODG$ELEMENT_KIND$CHUNK,
         label = "Element 1",
-        is_first_module_element = TRUE
+        is_first_module_element = TRUE,
+        code = "CHUNK MARKUP"
       ),
       make_element(
         id = "mod1-el2",
@@ -104,31 +73,7 @@ local({
 
     rmd <- build_odg_rmd(
       selected_odg_elements = elements,
-      output_format = ODG$OUTPUT_FORMAT$HTML,
-      data_code = "df <- load_data()",
-      filtered_data_code = "filtered_df <- filter_data(df)",
-      sections = fixture_sections,
-      templates = fixture_templates
-    )
-
-    expect_snapshot(rmd |> cat())
-  })
-
-  test_that("build_odg_rmd wraps a PDF table element in a wide page", {
-    elements <- list(
-      make_element(
-        id = "mod1-el1",
-        kind = ODG$ELEMENT_KIND$TABLE,
-        label = "Table 1",
-        is_first_module_element = TRUE
-      )
-    )
-
-    rmd <- build_odg_rmd(
-      selected_odg_elements = elements,
-      output_format = ODG$OUTPUT_FORMAT$PDF,
-      data_code = "df <- load_data()",
-      filtered_data_code = "filtered_df <- filter_data(df)",
+      data_code = "df <- load_data()\nfiltered_df <- filter_data(df)",
       sections = fixture_sections,
       templates = fixture_templates
     )

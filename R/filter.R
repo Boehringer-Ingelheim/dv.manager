@@ -992,12 +992,20 @@ new_filter_ui <- function(id, subject_dataset_name, state = NULL, saved_states =
   combined_ui
 }
 
+#' @describeIn odg_exported_functions Filter information of `dataset_list` for the filter `json_filter` holds, as the
+#'   app computes it. Returns the result of `combine_filter_info()`.
+#' @export
+filter_info_from_json <- function(dataset_list, json_filter, filter_key_var) {
+  combine_filter_info(get_filter_info(
+    dataset_list,
+    r_filter_from_json_filter(json_filter, "main_server"),
+    filter_key_var
+  ))
+}
 
 new_filter_server <- function(
   id,
   dataset_list,
-  subject_filter_dataset_name,
-  filter_key_var,
   skip_dataset_filters = FALSE
 ) {
   mod <- function(input, output, session) {
@@ -1040,33 +1048,7 @@ new_filter_server <- function(
       )
     })
 
-    # after_filter_info comes from himself
-
-    shiny::observeEvent(res(), {
-      r_after_filter_info <- res()[["info"]]
-      r_after_filter_info_names <- names(r_after_filter_info)
-
-      row_count <- vector("list", length = length(r_after_filter_info))
-
-      for (idx in seq_along(r_after_filter_info)) {
-        row_count[[idx]] <- list(
-          count = as_scalar(sum(r_after_filter_info[[idx]][["mask"]])),
-          name = as_scalar(r_after_filter_info_names[[idx]])
-        )
-      }
-
-      payload <- list(
-        row_count = row_count
-      )
-
-      session[["sendCustomMessage"]](
-        "update_filter_result",
-        list(
-          id = ns_id,
-          json = toJSON(payload)
-        )
-      )
-    })
+    # The rows each dataset keeps are sent by `observe_filter_row_count()`, the filter information is computed outside
 
     # shiny::observeEvent(input[[ID$FILTER_LOG_INPUT]], {
     #   for (msg in input[[ID$FILTER_LOG_INPUT]]) {
@@ -1093,37 +1075,51 @@ new_filter_server <- function(
     shiny::outputOptions(output, ID$EXPORT_FILTER_CODE_INPUT, suspendWhenHidden = FALSE)
 
     res <- shiny::reactive({
-      filter_info <- dv.manager::combine_filter_info(dv.manager::get_filter_info(
-        dataset_list,
-        dv.manager::r_filter_from_json_filter(input[[ID$FILTER_STATE_JSON_INPUT]], "main_server"),
-        filter_key_var
-      ))
-
-      shiny::req(
-        !filter_info[["error_list"]]$any_has_class(FC$ERRORS$FILTER_IS_NA$class) &&
-          !filter_info[["error_list"]]$any_has_class(
-            FC$ERRORS$UNFILTERED_DATASET_LIST_NAME_FILTER_DATASET_LIST_NAME_MISMATCH$class
-          )
-      )
-
-      if (filter_info[["error_list"]]$any()) {
-        msg <- shiny::div(
-          shiny::p(paste(filter_info[["error_list"]]$get_messages(), collapse = "; ")),
-          shiny::p("Please select a valid filter or clear current filter to continue")
-        )
-        shiny::showNotification(msg, type = "error", duration = NULL)
-        shiny::req(FALSE)
-      }
-
-      list(
-        info = filter_info[["result"]][["filter_info"]],
-        subjects = filter_info[["result"]][["subjects"]],
-        error_list = filter_info[["error_list"]],
-        json = input[[ID$FILTER_STATE_JSON_INPUT]]
-      )
+      input[[ID$FILTER_STATE_JSON_INPUT]]
     })
 
     return(res)
+  }
+  shiny::moduleServer(id, mod)
+}
+
+#' Send the rows each dataset keeps to the filter UI of `new_filter_server(id, ...)`
+#'
+#' @param id `[character(1)]` Id of the `new_filter_server()`.
+#' @param filter_info `[shiny::reactive]` `result$filter_info` of `filter_info_from_json()` for the state that filter
+#'   sends.
+#' @keywords internal
+#' @noRd
+observe_filter_row_count <- function(id, filter_info) {
+  mod <- function(input, output, session) {
+    # The same namespace as the filter module with this id
+    ns_id <- session[["ns"]](character(0))
+
+    shiny::observeEvent(filter_info(), {
+      r_filter_info <- filter_info()
+      r_filter_info_names <- names(r_filter_info)
+
+      row_count <- vector("list", length = length(r_filter_info))
+
+      for (idx in seq_along(r_filter_info)) {
+        row_count[[idx]] <- list(
+          count = as_scalar(sum(r_filter_info[[idx]][["mask"]])),
+          name = as_scalar(r_filter_info_names[[idx]])
+        )
+      }
+
+      payload <- list(
+        row_count = row_count
+      )
+
+      session[["sendCustomMessage"]](
+        "update_filter_result",
+        list(
+          id = ns_id,
+          json = toJSON(payload)
+        )
+      )
+    })
   }
   shiny::moduleServer(id, mod)
 }
@@ -1519,12 +1515,13 @@ apply_lvls_info_to_ds <- function(unfiltered_dataset, filtered_dataset, ds_lvl) 
 # TODO: Add HTML spans with tooltip info
 # TODO: Add the state at each of the levels, it should be possible when we calculate the masks and the levels in the dataset
 
-#' @describeIn odg_exported_functions Describe the active filter as a plain-text tree for the output document.
+#' @describeIn odg_exported_functions Describe the filter `json_filter` holds, applied to `dataset_list` with
+#'   `filter_info` (`result$filter_info` of `filter_info_from_json()`), as a plain-text tree for the output document.
 #'   Returns `list(txt =, references =)`: the tree as a single string, and the values of subsets too long to print
 #'   inline, numbered by the `See filter reference (n)` markers left in `txt`. Range bounds print with 15 significant
 #'   digits; a bound that needs more is marked `(rounded)`, while the filter applies its exact value.
 #' @export
-txt_tree_from_filter_info <- function(unfiltered_dataset_list_with_filter_info) {
+txt_tree_from_filter_info <- function(dataset_list, filter_info, json_filter) {
   TC <- c(
     h = "\u2500", # ─
     v = "\u2502 ", # │(spc)
@@ -1534,8 +1531,8 @@ txt_tree_from_filter_info <- function(unfiltered_dataset_list_with_filter_info) 
   )
   MAX_PRINTED_SUBSET_VALUES <- 5
 
-  f <- unfiltered_dataset_list_with_filter_info[["dataset_list_filter"]][["parsed"]][["filters"]]
-  udl <- unfiltered_dataset_list_with_filter_info$unfiltered_dataset_list
+  f <- r_filter_from_json_filter(json_filter, "main_server")[["parsed"]][["filters"]]
+  udl <- dataset_list
 
   reference_list <- list()
 
@@ -1682,7 +1679,7 @@ txt_tree_from_filter_info <- function(unfiltered_dataset_list_with_filter_info) 
     collapse = "\n"
   )
   ds_txt_tree <- local({
-    finfo <- unfiltered_dataset_list_with_filter_info[["filter_info"]]
+    finfo <- filter_info
     res <- character(0)
     for (nm in names(finfo)) {
       dataset_label <- dataset_label <- get_lbl_robust(udl, nm)
