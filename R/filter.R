@@ -1098,11 +1098,16 @@ new_filter_server <- function(
       # Bookmarks may not correspond to currently loaded dataset
       problems <- character(0)
 
+      # A filter being applicable only depends on the presence of the columns and their type. We can speed up this checkers
+      # by removing all rows so the check below does not create masks, or create them trivially fast.
+      dataset_list_no_rows <- lapply(dataset_list, function(dataset) dataset[0, , drop = FALSE])
+      attributes(dataset_list_no_rows) <- attributes(dataset_list)
+
       # The first correct one of the bookmarked state and the default state, else no filter
       initial_filter <- "null"
       candidate_states <- list(bookmarked = bmk_input[[ns(ID$FILTER_STATE_JSON_INPUT)]], default = state)
       for (kind in names(candidate_states)[!vapply(candidate_states, is.null, logical(1))]) {
-        state_problems <- check_filter_state(candidate_states[[kind]], dataset_list, filter_key_var)
+        state_problems <- check_filter_state(candidate_states[[kind]], dataset_list_no_rows, filter_key_var)
         if (length(state_problems) == 0) {
           initial_filter <- candidate_states[[kind]]
           break
@@ -1113,7 +1118,7 @@ new_filter_server <- function(
 
       checked_saved_states <- check_saved_filter_states(
         bmk_input[[ns(ID$SAVED_FILTER_STATE_JSON_MSG_INPUT)]] %||% saved_states,
-        dataset_list,
+        dataset_list_no_rows,
         filter_key_var
       )
       saved_states_bookmark <- checked_saved_states[["saved_states"]]
