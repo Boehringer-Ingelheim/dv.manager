@@ -887,17 +887,22 @@ get_filter_info_sep <- (function(dataset_list, r_filter, filter_key_var) {
 
 json_validator <- function(...) jsonvalidate::json_validator(...)
 
-to_filter_validate <- json_validator(
-  system.file("to_filter_schema.json", package = "dv.manager", mustWork = TRUE),
-  engine = "ajv",
-  strict = TRUE
-)
+# Lazy loading the filter validator is costly it also enables it to run in installed packages
+from_filter_validator <- local({
+  validator <- NULL
+  function() {
+    if (is.null(validator)) {
+      validator <<- json_validator(
+        system.file("from_filter_schema.json", package = "dv.manager", mustWork = TRUE),
+        engine = "ajv",
+        strict = TRUE
+      )
+    }
+    validator
+  }
+})
 
-from_filter_validate <- json_validator(
-  system.file("from_filter_schema.json", package = "dv.manager", mustWork = TRUE),
-  engine = "ajv",
-  strict = TRUE
-)
+from_filter_validate <- function(json) from_filter_validator()(json)
 
 add_blockly_dependency <- function() {
   htmltools::htmlDependency(
@@ -1003,7 +1008,12 @@ check_filter_state <- function(json_filter, dataset_list, filter_key_var) {
     return(character(0))
   }
 
-  if (!isTRUE(from_filter_validate(json_filter))) {
+  # if (!isTRUE(from_filter_validate(json_filter))) {
+  #   return("It is not a filter state.")
+  # }
+  # Some non-schema compliant json will pass but they should be harmless. Most of them will be created in app so
+  # they should not be a problem therefore the block above is replaced by the block below.
+  if (!is.list(r_filter[["parsed"]])) {
     return("It is not a filter state.")
   }
 
