@@ -9,7 +9,7 @@
      `run_app` produces an error when a module id is `odg` or starts with `odg-`
    - `filtered dataset list` is always included
    - Adds `fvextra`, to the template
-   - ODG vignette describes the document contents and chunk labelling conventions 
+   - ODG vignette describes the document contents and chunk labelling conventions    
 
 # dv.manager 3.2.2-9001
 

@@ -59,7 +59,7 @@ app_ui <- function(request_id) {
         shiny::div(
           id = ns("dataset_selector"),
           class = "ps-3 pe-3 pt-3 m-3 bg-light border rounded",
-          shiny::selectInput(ns("selector"), label = NULL, choices = names(dataset_lists)),
+          shiny::selectInput(ns(ID$DATASET_LIST_SELECTOR), label = NULL, choices = names(dataset_lists)),
           style = if (length(dataset_lists) <= 1) "display: none" else NULL
         ),
         filter_ui

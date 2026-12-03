@@ -81,7 +81,7 @@ test_that("integration with dv.loader;
   expected_date_string <- as.character(sprintf("Dataset date: %s", date_range[1]))
 
   testServer(app_server_test(testing_options), {
-    session$setInputs(selector = "mpg_carb")
+    session$setInputs(!!ID$DATASET_LIST_SELECTOR := "mpg_carb")
     expect_equal(unfiltered_dataset_list(), dated_dataset)
     expect_equal(output$dataset_date, expected_date_string)
   })

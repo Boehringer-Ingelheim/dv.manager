@@ -195,7 +195,7 @@ local({
       current_name <- attr(unfiltered_dataset_list, "dataset_list_name")
       expect_identical(current_name, names(dataset_lists)[[1]])
 
-      app$set_inputs(selector = names(dataset_lists)[[2]])
+      app$set_inputs(!!ID$DATASET_LIST_SELECTOR := names(dataset_lists)[[2]])
       app$wait_for_idle()
       unfiltered_dataset_list <- shiny::isolate(app$get_values(export = "afmm-afmm")[["export"]][["afmm-afmm"]][[
         "unfiltered_dataset_list"
@@ -223,7 +223,7 @@ local({
       app <- shinytest2::AppDriver$new(root_app$get_url())
 
       selected_dataset <- names(args[["data"]])[[2]]
-      app$set_inputs(selector = selected_dataset)
+      app$set_inputs(!!ID$DATASET_LIST_SELECTOR := selected_dataset)
       ..switch_to_module("afmm2", app)
       app_input_values <- app$get_values()[["input"]]
 
@@ -374,7 +374,7 @@ local({
       exported_values <- app$get_values(export = "afmm-afmm")[["export"]][["afmm-afmm"]]
       filtered_dataset_list_dsl1 <- shiny::isolate(exported_values[["filtered_dataset_list"]]())
 
-      app$set_inputs(selector = names(dataset_lists)[[2]])
+      app$set_inputs(!!ID$DATASET_LIST_SELECTOR := names(dataset_lists)[[2]])
       app$wait_for_idle()
 
       exported_values <- app$get_values(export = "afmm-afmm")[["export"]][["afmm-afmm"]]

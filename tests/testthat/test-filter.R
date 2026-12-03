@@ -2634,7 +2634,7 @@ local({
       )
     }))
 
-    url <- "?_inputs_&filter-IGNORE_INPUT=null&__tabset_0__=%22mod%22&open_options_modal=0&selector=%22dl1%22&click=true&filter-checkbox=false&filter-log=null&filter-filter_state_json_input=%22%7B%5C%22filters%5C%22%3A%7B%5C%22datasets_filter%5C%22%3A%7B%5C%22children%5C%22%3A%5B%5D%7D%2C%5C%22subject_filter%5C%22%3A%7B%5C%22children%5C%22%3A%5B%7B%5C%22kind%5C%22%3A%5C%22filter%5C%22%2C%5C%22dataset%5C%22%3A%5C%22ds1%5C%22%2C%5C%22operation%5C%22%3A%5C%22select_subset%5C%22%2C%5C%22variable%5C%22%3A%5C%22sbj_var%5C%22%2C%5C%22values%5C%22%3A%5B%5C%22SBJ-1%5C%22%5D%2C%5C%22include_NA%5C%22%3Afalse%7D%5D%7D%7D%2C%5C%22dataset_list_name%5C%22%3A%5C%22dl1%5C%22%7D%22"
+    url <- "?_inputs_&filter-IGNORE_INPUT=null&__tabset_0__=%22mod%22&open_options_modal=0&dataset_list_selector=%22dl1%22&click=true&filter-checkbox=false&filter-log=null&filter-filter_state_json_input=%22%7B%5C%22filters%5C%22%3A%7B%5C%22datasets_filter%5C%22%3A%7B%5C%22children%5C%22%3A%5B%5D%7D%2C%5C%22subject_filter%5C%22%3A%7B%5C%22children%5C%22%3A%5B%7B%5C%22kind%5C%22%3A%5C%22filter%5C%22%2C%5C%22dataset%5C%22%3A%5C%22ds1%5C%22%2C%5C%22operation%5C%22%3A%5C%22select_subset%5C%22%2C%5C%22variable%5C%22%3A%5C%22sbj_var%5C%22%2C%5C%22values%5C%22%3A%5B%5C%22SBJ-1%5C%22%5D%2C%5C%22include_NA%5C%22%3Afalse%7D%5D%7D%7D%2C%5C%22dataset_list_name%5C%22%3A%5C%22dl1%5C%22%7D%22"
 
     test_that(
       "Bookmark can be restored | Bookmark overrides state" |>
@@ -2826,7 +2826,7 @@ local({
         specs$FILTERING$FILTER_BOOKMARKABLE
       )),
     {
-      url <- '?_inputs_&open_options_modal=0&selector="dl1"&click=true&filter-blockly-filter-checkbox=false&nav_header="afmm"&filter-saved_filter_state_json_msg_input="%5B%5D"&filter-filter_state_json_input="%7B%5C"filters%5C"%3A%7B%5C"datasets_filter%5C"%3A%7B%5C"children%5C"%3A%5B%5D%7D%2C%5C"subject_filter%5C"%3A%7B%5C"children%5C"%3A%5B%7B%5C"kind%5C"%3A%5C"row_operation%5C"%2C%5C"operation%5C"%3A%5C"and%5C"%2C%5C"children%5C"%3A%5B%7B%5C"kind%5C"%3A%5C"filter%5C"%2C%5C"dataset%5C"%3A%5C"ds1%5C"%2C%5C"operation%5C"%3A%5C"select_subset%5C"%2C%5C"variable%5C"%3A%5C"sbj_var%5C"%2C%5C"values%5C"%3A%5B%5C"SBJ-1%5C"%5D%2C%5C"include_NA%5C"%3Atrue%7D%5D%7D%5D%7D%7D%2C%5C"dataset_list_name%5C"%3A%5C"dl1%5C"%7D"&_values_&subgroup-subgroups=%5B%5D'
+      url <- '?_inputs_&open_options_modal=0&dataset_list_selector="dl1"&click=true&filter-blockly-filter-checkbox=false&nav_header="afmm"&filter-saved_filter_state_json_msg_input="%5B%5D"&filter-filter_state_json_input="%7B%5C"filters%5C"%3A%7B%5C"datasets_filter%5C"%3A%7B%5C"children%5C"%3A%5B%5D%7D%2C%5C"subject_filter%5C"%3A%7B%5C"children%5C"%3A%5B%7B%5C"kind%5C"%3A%5C"row_operation%5C"%2C%5C"operation%5C"%3A%5C"and%5C"%2C%5C"children%5C"%3A%5B%7B%5C"kind%5C"%3A%5C"filter%5C"%2C%5C"dataset%5C"%3A%5C"ds1%5C"%2C%5C"operation%5C"%3A%5C"select_subset%5C"%2C%5C"variable%5C"%3A%5C"sbj_var%5C"%2C%5C"values%5C"%3A%5B%5C"SBJ-1%5C"%5D%2C%5C"include_NA%5C"%3Atrue%7D%5D%7D%5D%7D%7D%2C%5C"dataset_list_name%5C"%3A%5C"dl1%5C"%7D"&_values_&subgroup-subgroups=%5B%5D'
 
       root_app <- start_app_driver(rlang::quo({
         dv.manager:::run_app(

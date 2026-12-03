@@ -33,7 +33,7 @@ test_that(
     )
 
     shiny::testServer(app_server_test(testing_options), {
-      session$setInputs(selector = "DS1")
+      session$setInputs(!!ID$DATASET_LIST_SELECTOR := "DS1")
       expect_equal(output$dataset_name, "Dataset name: DS1")
     }) |>
       expect_warning(regexp = "[abc]{1} has no date. no meta attribute or no mtime entry") |>
@@ -73,7 +73,7 @@ test_that(
     )
 
     shiny::testServer(app_server_test(testing_options), {
-      session$setInputs(selector = "DS1")
+      session$setInputs(!!ID$DATASET_LIST_SELECTOR := "DS1")
       expect_equal(output$dataset_name, "Dataset name: DS1")
     }) |>
       expect_warning(regexp = "[abc]{1} has no date. no meta attribute or no mtime entry") |>
@@ -140,7 +140,7 @@ test_that(
     )
 
     shiny::testServer(app_server_test(testing_options), {
-      session$setInputs(selector = "DS1")
+      session$setInputs(!!ID$DATASET_LIST_SELECTOR := "DS1")
       expect_equal(output$dataset_name, "Dataset name: DS1")
     }) |>
       expect_warning(regexp = "[abc]{1} has no date. no meta attribute or no mtime entry") |>
@@ -252,7 +252,7 @@ test_that(
     withr::local_locale(.new = list("LC_TIME" = "en_US.UTF-8"))
 
     shiny::testServer(app_server_test(testing_options), {
-      session$setInputs(selector = "DS1")
+      session$setInputs(!!ID$DATASET_LIST_SELECTOR := "DS1")
       expect_equal(output$dataset_date, "Dataset date: 2021-Jan-13 (UTC) - 2021-Jan-16 (UTC)")
     })
   }
@@ -302,7 +302,7 @@ test_that(
     withr::local_locale(.new = list("LC_TIME" = "en_US.UTF-8"))
 
     shiny::testServer(app_server_test(testing_options), {
-      session$setInputs(selector = "DS1")
+      session$setInputs(!!ID$DATASET_LIST_SELECTOR := "DS1")
       expect_equal(output$dataset_date, "Dataset date: 2021-Jan-13 (UTC)")
     })
   }
@@ -354,9 +354,9 @@ test_that(
     withr::local_locale(.new = list("LC_TIME" = "en_US.UTF-8"))
 
     shiny::testServer(app_server_test(testing_options), {
-      session$setInputs(selector = "DS1")
+      session$setInputs(!!ID$DATASET_LIST_SELECTOR := "DS1")
       expect_equal(output$dataset_date, "Dataset date: 2021-Jan-13 (UTC)")
-      session$setInputs(selector = "DS2")
+      session$setInputs(!!ID$DATASET_LIST_SELECTOR := "DS2")
       expect_equal(output$dataset_date, "Dataset date: Date unavailable")
     }) |>
       expect_warning(regexp = "a has no date. no meta attribute or no mtime entry")

@@ -23,6 +23,7 @@ LAYOUT <- poc(
 
 ID <- poc(
   NAV_HEADER = "nav_header",
+  DATASET_LIST_SELECTOR = "dataset_list_selector",
   FILTER = "filter",
   SUBGROUP = "subgroup",
   FILTER_STATE_JSON_INPUT = "filter_state_json_input",
