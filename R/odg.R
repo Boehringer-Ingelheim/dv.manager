@@ -446,6 +446,18 @@ ODG_ELEMENT_FORMATTERS <- local({
 #' @keywords internal
 #' @noRd
 build_odg_rmd <- function(selected_odg_elements, data_code, sections, templates) {
+  checkmate::assert_list(sections)
+  checkmate::assert_names(
+    names(sections),
+    permutation.of = c("date", "hardcoded_hash", "dynamic_hash", "filter_txt", "filter_reference")
+  )
+  checkmate::assert_list(templates)
+  checkmate::assert_names(names(templates), permutation.of = c("header", "session_info", "footer"))
+  pieces <- c(sections, templates)
+  for (name in names(pieces)) {
+    checkmate::assert_string(pieces[[name]], .var.name = name)
+  }
+
   formatted_elements <- character(length(selected_odg_elements))
   for (idx in seq_along(selected_odg_elements)) {
     curr_el <- selected_odg_elements[[idx]]

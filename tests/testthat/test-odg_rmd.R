@@ -80,4 +80,16 @@ local({
 
     expect_snapshot(rmd |> cat())
   })
+
+  test_that("build_odg_rmd refuses sections and templates with a missing or misnamed piece", {
+    build <- function(sections = fixture_sections, templates = fixture_templates) {
+      build_odg_rmd(list(), "x <- 1", sections, templates)
+    }
+    misnamed <- fixture_templates
+    names(misnamed)[names(misnamed) == "session_info"] <- "sessioninfo"
+
+    expect_error(build(templates = misnamed), "session_info")
+    expect_error(build(sections = fixture_sections[-1]), "date")
+    expect_error(build(templates = utils::modifyList(fixture_templates, list(footer = c("a", "b")))), "footer")
+  })
 })
