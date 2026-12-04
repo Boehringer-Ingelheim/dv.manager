@@ -97,7 +97,7 @@ prepare_dataset_list(dataset_list, dataset_list_name)
 
 \item{unfiltered_dataset_list}{Dataset list with the subgroups, before the filter.}
 
-\item{date_range}{\verb{[POSIXct(2)]} As set by \code{add_date_range()}.}
+\item{date_range}{\verb{[POSIXct(2) | Date(2)]} As set by \code{add_date_range()}.}
 
 \item{dataset_list_name}{\verb{[character(1)]} Name of the dataset list in the app.}
 }
@@ -135,8 +135,8 @@ digits; a bound that needs more is marked \code{(rounded)}, while the filter app
 \code{list(result = safe_list(dataset_list, correct_subgroups, incorrect_subgroups), error_list)}.
 
 \item \code{odg_apply_subgroups()}: Apply the subgroups of the app to the dataset list of the ODG document, with
-\code{apply_subgroups()}. Stops unless the subgroups the app could not apply are the only ones that fail. Returns the
-dataset list with the subgroups.
+\code{apply_subgroups()}. Applies the subgroups the app applied, and stops if any of them fails. Those the app could
+not apply are left out, with a warning. Returns the dataset list with the subgroups.
 
 \item \code{odg_unfiltered_dataset_list_with_filter_info()}: The \code{unfiltered_dataset_list_with_filter_info} of the ODG document, as the
 reactive of the same name computes it in the app. Stops if the filter has errors. Returns that reactive's list.

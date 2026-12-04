@@ -28,7 +28,8 @@ mod_subgroup_server(
 }
 \value{
 \verb{[list]} \code{subgroups}, a \code{shiny::reactiveVal()} holding the subgroups a bookmark stores. Applying the draft
-sets it to the draft, \code{app_server_()} bookmarks it and sets it back to \code{subgroups}
+sets it to the draft, \code{app_server_()} bookmarks it and sets it back to \code{subgroups}. \code{draft_subgroups}, a
+\code{shiny::reactive()} with the subgroups being edited, applied or not
 }
 \description{
 Lets the user define subject subgroups from filter criteria. Subgroups are fixed for the session, \code{app_server_()}

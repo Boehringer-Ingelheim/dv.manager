@@ -7,7 +7,8 @@
 dataset_list_bookmark_modal(
   requested_dataset_list_name,
   loaded_dataset_list_name,
-  url
+  url,
+  pending_subgroup_changes = FALSE
 )
 }
 \arguments{
@@ -16,6 +17,8 @@ dataset_list_bookmark_modal(
 \item{loaded_dataset_list_name}{\verb{[character(1)]} dataset list kept by the current tab}
 
 \item{url}{\verb{[character(1)]} bookmark URL}
+
+\item{pending_subgroup_changes}{\verb{[logical(1)]} the current tab has subgroup edits not applied yet}
 }
 \value{
 \verb{[shiny.tag]} modal dialog
