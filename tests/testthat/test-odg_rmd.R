@@ -20,7 +20,7 @@ local({
   }
 
   test_that("odg_element_formatters writes a section header only for the first element of a module", {
-    header <- ODG_ELEMENT_FORMATTERS[["header"]]
+    header <- format_odg_element_header
     expect_snapshot(cat(header(make_element(is_first_module_element = TRUE))))
     expect_snapshot(cat(header(make_element(is_first_module_element = FALSE))))
   })

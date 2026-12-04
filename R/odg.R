@@ -400,29 +400,36 @@ paste_with_blank_lines <- function(...) {
   paste(c(...), collapse = "\n\n")
 }
 
-#' Formatters mapping an element kind, and the section header, to Rmd markup
+#' Section header of an ODG element
+#'
+#' Ends in a blank line: `"chunk"` elements append their content to it directly.
+#' @param x `[list]` ODG element with `module_name`, `label` and `is_first_module_element`.
+#' @return `[character(1)]` The module name as a section, only for the module's first element, then the label as a
+#'   subsection.
+#' @keywords internal
+#' @noRd
+format_odg_element_header <- function(x) {
+  paste_with_blank_lines(
+    if (x[["is_first_module_element"]]) paste0("\\section{", escape_latex(x[["module_name"]]), "}"),
+    paste0("\\subsection{", escape_latex(x[["label"]]), "}"),
+    ""
+  )
+}
+
+#' Formatters mapping an element kind to Rmd markup
 #'
 #' `ODG_ELEMENT_FORMATTERS[[kind]]` is a `function(x)`
 #' taking a processed ODG element and returning markup. A `safe_list`
 #' rather than a `poc()` since its entries are behavior (formatter functions),
 #' not named constants — but the same fail-loudly-on-a-typo motivation applies
 #' to `[[kind]]` lookups.
-#'
-#' Headers end in a blank line: `"chunk"` elements append their content to them directly.
 #' @keywords internal
 #' @noRd
 ODG_ELEMENT_FORMATTERS <- local({
   res <- safe_list()
-  res[["header"]] <- function(x) {
-    paste_with_blank_lines(
-      if (x[["is_first_module_element"]]) paste0("\\section{", escape_latex(x[["module_name"]]), "}"),
-      paste0("\\subsection{", escape_latex(x[["label"]]), "}"),
-      ""
-    )
-  }
   res[[ODG$ELEMENT_KIND$ERROR]] <- function(x) {
     paste_with_blank_lines(
-      res[["header"]](x),
+      format_odg_element_header(x),
       paste0("```{=latex}\n\\alertwarning{", escape_latex(x[["code"]]), "}\n```")
     )
   }
@@ -879,7 +886,7 @@ preprocess_odg_elements <- function(odg_elements) {
       kind <- ODG$ELEMENT_KIND$ERROR
     } else {
       # The chunk places the header itself, e.g. after a `\beginwidepage` whose `\clearpage` would otherwise strand it
-      chunk_code <- try(chunk(header = ODG_ELEMENT_FORMATTERS[["header"]](odg_element)), silent = TRUE)
+      chunk_code <- try(chunk(header = format_odg_element_header(odg_element)), silent = TRUE)
       if (!inherits(chunk_code, "try-error")) {
         if (checkmate::test_string(chunk_code)) {
           code <- chunk_code

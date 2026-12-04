@@ -41,7 +41,7 @@ local({
 
     res <- preprocess_one(el)
 
-    header <- ODG_ELEMENT_FORMATTERS[["header"]](el)
+    header <- format_odg_element_header(el)
     expect_identical(res[["kind"]], ODG$ELEMENT_KIND$CHUNK)
     expect_identical(res[["code"]], paste0(header, "chunk body"))
   })
