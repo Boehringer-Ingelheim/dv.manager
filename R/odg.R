@@ -154,6 +154,27 @@ pdf_attach <- function(pdf, attachment) {
   invisible(pdf)
 }
 
+# ODG below uses this function so it must be defined before ODG is called!
+#' Fill `{{KEY}}` placeholders in one pass
+#'
+#' Inserted values are not rescanned, so a value holding a placeholder is kept verbatim. Placeholders not named in
+#' `values` are left untouched.
+#'
+#' @param template `[character(1)]` Text with `{{KEY}}` placeholders.
+#' @param values `[list]` `character(1)` replacements, named by `KEY`.
+#' @return `[character(1)]` Filled template.
+#' @keywords internal
+#' @noRd
+fill_template <- function(template, values) {
+  pattern <- sprintf("\\{\\{(%s)\\}\\}", paste(names(values), collapse = "|"))
+  matches <- gregexpr(pattern, template)
+  regmatches(template, matches) <- lapply(regmatches(template, matches), function(placeholders) {
+    keys <- substr(placeholders, 3, nchar(placeholders) - 2)
+    vapply(values[keys], identity, character(1), USE.NAMES = FALSE)
+  })
+  template
+}
+
 ODG <- local({
   # See "Chunk labels" in vignette("odg")
   reserved_namespace <- "odg"
@@ -351,12 +372,7 @@ if (n == 0) {
 )--"
 
   # The templates are raw strings, so they refer to the chunk labels as `{{<NAME>}}` placeholders
-  ODG[["TEMPLATES"]] <- lapply(ODG[["TEMPLATES"]], function(template) {
-    for (name in names(ODG$CHUNK_LABEL)) {
-      template <- gsub(paste0("{{", name, "}}"), ODG$CHUNK_LABEL[[name]], template, fixed = TRUE)
-    }
-    template
-  })
+  ODG[["TEMPLATES"]] <- lapply(ODG[["TEMPLATES"]], fill_template, values = unclass(ODG$CHUNK_LABEL))
 
   ODG
 })
@@ -392,6 +408,11 @@ sanitize_odg_file_name <- function(x) {
 paste_with_blank_lines <- function(...) {
   paste(c(...), collapse = "\n\n")
 }
+
+# TODO: An overkill but for the moment we depend on gt to print latex table
+# IN the future we can do our own implementation
+# call instead of copy otherwhise error of missing imports appear
+escape_latex <- function(...) gt::escape_latex(...)
 
 #' Section header of an ODG element
 #'
@@ -514,26 +535,6 @@ build_hardcoded_hash_section <- function(dataset_hashes) {
   paste_with_blank_lines(section, note)
 }
 
-#' Fill `{{KEY}}` placeholders in one pass
-#'
-#' Inserted values are not rescanned, so a value holding a placeholder is kept verbatim. Placeholders not named in
-#' `values` are left untouched.
-#'
-#' @param template `[character(1)]` Text with `{{KEY}}` placeholders.
-#' @param values `[list]` `character(1)` replacements, named by `KEY`.
-#' @return `[character(1)]` Filled template.
-#' @keywords internal
-#' @noRd
-fill_template <- function(template, values) {
-  pattern <- sprintf("\\{\\{(%s)\\}\\}", paste(names(values), collapse = "|"))
-  matches <- gregexpr(pattern, template)
-  regmatches(template, matches) <- lapply(regmatches(template, matches), function(placeholders) {
-    keys <- substr(placeholders, 3, nchar(placeholders) - 2)
-    vapply(values[keys], identity, character(1), USE.NAMES = FALSE)
-  })
-  template
-}
-
 #' @describeIn odg_exported_functions Apply the subgroups of the app to the dataset list of the ODG document, with
 #'   `apply_subgroups()`. Stops unless the subgroups the app could not apply are the only ones that fail. Returns the
 #'   dataset list with the subgroups.
@@ -583,6 +584,47 @@ odg_unfiltered_dataset_list_with_filter_info <- function(unfiltered_dataset_list
     unfiltered_dataset_list,
     filter_info[["result"]][["filter_info"]]
   )
+}
+
+#' Format the R code shown in the ODG report with air
+#'
+#' air is looked up in the `dv_odg_air_path` option, then in the `DV_ODG_AIR_PATH` environment variable, then on the
+#' `PATH`.
+#'
+#' @param text `[character]` R code, one or more lines.
+#' @return `[character]` Formatted code, one element per line, or `text` unchanged if air is not found or fails.
+#' @keywords internal
+#' @noRd
+format_odg_code <- function(text) {
+  candidates <- c(getOption(ODG$AIR_PATH$OPTION, ""), Sys.getenv(ODG$AIR_PATH$ENV_VAR), unname(Sys.which("air")))
+  true_candidates <- candidates[file.exists(candidates)]
+  if (!length(true_candidates)) {
+    return(text)
+  }
+
+  air_path <- true_candidates[[1]]
+
+  # A fresh dir with its own air.toml, so air does not pick up any other config
+  work_dir <- tempfile("odg_air_")
+  dir.create(work_dir)
+  on.exit(unlink(work_dir, recursive = TRUE), add = TRUE)
+  writeLines(c("[format]", "line-width = 80"), file.path(work_dir, "air.toml"))
+  stderr_path <- file.path(work_dir, "stderr")
+
+  formatted <- suppressWarnings(system2(
+    air_path,
+    c("format", "--stdin-file-path", shQuote(file.path(work_dir, "code.R"))),
+    input = text,
+    stdout = TRUE,
+    stderr = stderr_path
+  ))
+  status <- attr(formatted, "status")
+  if (!is.null(status)) {
+    msg <- c(sprintf("air exited with status %d, the code is left unformatted", status), readLines(stderr_path))
+    log_warn(paste(msg, collapse = "\n"))
+    return(text)
+  }
+  formatted
 }
 
 #' R code of the data source chunk, rebuilding the dataset lists of the app in the document
