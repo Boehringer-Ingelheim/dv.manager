@@ -407,7 +407,8 @@ apply_subgroups <- (function(dataset_list, subject_filter_dataset_name, filter_k
 #' @param subject_filter_dataset_name `[character(1)]` dataset in `dataset_list` subgroups are added to
 #' @param filter_key_var `[character(1)]` subject ID variable
 #' @return `[list]` `subgroups`, a `shiny::reactiveVal()` holding the subgroups a bookmark stores. Applying the draft
-#'   sets it to the draft, `app_server_()` bookmarks it and sets it back to `subgroups`
+#'   sets it to the draft, `app_server_()` bookmarks it and sets it back to `subgroups`. `draft_subgroups`, a
+#'   `shiny::reactive()` with the subgroups being edited, applied or not
 #' @details
 #' Binary subgroups have one category defined by a filter and the remaining subjects in the other. Multi-category
 #' subgroups (3-10 categories) have one filter per category, which may not share subjects, and an "others" category.
@@ -768,7 +769,9 @@ mod_subgroup_server <- function(
     )
 
     res <- list(
-      subgroups = requested_subgroups
+      subgroups = requested_subgroups,
+      # Read-only, `app_server_()` warns about unapplied changes when switching the dataset list
+      draft_subgroups = shiny::reactive(draft_subgroups())
     )
 
     return(res)

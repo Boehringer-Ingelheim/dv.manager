@@ -363,8 +363,17 @@ app_server_ <- function(input, output, session, opts) {
         requested_dataset_list_name <- input[[ID$DATASET_LIST_SELECTOR]]
         shiny::req(!identical(requested_dataset_list_name, loaded_dataset_list_name))
 
+        # The bookmark holds the applied subgroups only, edits not applied yet stay in this tab
+        pending_subgroup_changes <- enable_subgroup &&
+          any(get_subgroup_status(subgroup_server[["draft_subgroups"]](), subgroups) != STATUS_SG$APPLIED)
+
         offer_bookmark(function(url) {
-          dataset_list_bookmark_modal(requested_dataset_list_name, loaded_dataset_list_name, url)
+          dataset_list_bookmark_modal(
+            requested_dataset_list_name,
+            loaded_dataset_list_name,
+            url,
+            pending_subgroup_changes
+          )
         })
 
         # Bookmark holds the selection so we return it back to the previous dataset
@@ -700,9 +709,15 @@ app_server_test <- function(opts) {
 #' @param requested_dataset_list_name `[character(1)]` dataset list restored by `url`
 #' @param loaded_dataset_list_name `[character(1)]` dataset list kept by the current tab
 #' @param url `[character(1)]` bookmark URL
+#' @param pending_subgroup_changes `[logical(1)]` the current tab has subgroup edits not applied yet
 #' @return `[shiny.tag]` modal dialog
 #' @keywords internal
-dataset_list_bookmark_modal <- function(requested_dataset_list_name, loaded_dataset_list_name, url) {
+dataset_list_bookmark_modal <- function(
+  requested_dataset_list_name,
+  loaded_dataset_list_name,
+  url,
+  pending_subgroup_changes = FALSE
+) {
   pill <- function(x, class) shiny::tags[["span"]](class = paste("badge rounded-pill", class), x)
 
   bookmark_modal(
@@ -715,6 +730,12 @@ dataset_list_bookmark_modal <- function(requested_dataset_list_name, loaded_data
       shiny::tags[["span"]](class = "visually-hidden", "to"),
       pill(requested_dataset_list_name, "text-bg-primary")
     ),
+    if (pending_subgroup_changes) {
+      shiny::div(
+        class = "alert alert-warning mt-3 mb-0",
+        "You have subgroup changes that are not applied, the new dataset list starts without them."
+      )
+    },
     url = url,
     action = "Switch"
   )

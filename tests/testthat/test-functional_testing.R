@@ -191,6 +191,61 @@ local({
 
   test_that(
     vdoc[["add_spec"]](
+      "switching the dataset list warns that subgroup changes not applied yet are not carried over",
+      c(specs$DATASETS$DATASET_LIST_SINGLE_ACTIVE, specs$SUBGROUPS$SUBGROUP_CREATION)
+    ),
+    {
+      modals <- character(0)
+      testthat::local_mocked_bindings(
+        showModal = function(ui, ...) modals <<- c(modals, paste(format(ui), collapse = "\n")),
+        .package = "shiny"
+      )
+      subgroup_options <- testing_options
+      subgroup_options[["enable_subgroup"]] <- TRUE
+      # Shows the dialog straight away, `doBookmark()` is a mock no-op
+      subgroup_options[["onBookmarked"]] <- function(fun) {
+        fun("bookmark-url")
+        function() NULL
+      }
+      warning_text <- "subgroup changes that are not applied"
+      low_mpg_filter <- paste0(
+        '{"filters": {"datasets_filter": {"children": []}, "subject_filter": {"children": [',
+        '{"kind": "filter", "dataset": "mpg", "operation": "select_range", "variable": "mpg", ',
+        '"min": 0, "max": 20, "include_NA": false}]}}, "dataset_list_name": "mpg_carb"}'
+      )
+      switch_dataset_list <- function(session) {
+        session$setInputs(!!ID$DATASET_LIST_SELECTOR := "mpg_carb")
+        suppressWarnings(session$setInputs(!!ID$DATASET_LIST_SELECTOR := "mpg_wt"))
+      }
+
+      shiny::testServer(
+        app_server_test(subgroup_options),
+        {
+          switch_dataset_list(session)
+          expect_length(modals, 1)
+          expect_false(grepl(warning_text, modals[[1]], fixed = TRUE))
+
+          # A subgroup added to the draft, not applied
+          session$setInputs(
+            `subgroup-filter-filter_state_json_input` = low_mpg_filter,
+            `subgroup-subgroup_cat_num` = "2",
+            `subgroup-subgroup_name` = "low_mpg",
+            `subgroup-subgroup_label` = "",
+            `subgroup-label_1` = "low",
+            `subgroup-label_others` = "high"
+          )
+          session$setInputs(`subgroup-add_subgroup` = 1)
+          switch_dataset_list(session)
+          expect_length(modals, 2)
+          expect_true(grepl(warning_text, modals[[2]], fixed = TRUE))
+        },
+        session = on_dataset_list("mpg_carb")
+      )
+    }
+  )
+
+  test_that(
+    vdoc[["add_spec"]](
       "afmm[[\"dataset_name\"]]() names the loaded dataset list, not the one picked in the selector",
       c(specs$MODULES$MODULE_ACCESS_DATASET_LIST_NAME)
     ),
