@@ -1261,25 +1261,23 @@ observe_filter_row_count <- function(id, filter_info) {
 #' @param strict Validate `json_filter` against the filter schema before parsing.
 #' @export
 r_filter_from_json_filter <- function(json_filter, id = NA, strict = FALSE) {
-  ({
-    log_inform(paste("Processing filter", id))
+  log_inform(paste("Processing filter", id))
 
-    if (checkmate::test_string(json_filter, min.chars = 1)) {
-      if (strict) {
-        assert(from_filter_validate(json_filter), "failed to validate message from filter")
-      }
-      parsed_json <- deserialize_filter_state_from_client(json_filter)
-      log_inform("Received regular JSON filter")
-      res <- list(
-        parsed = parsed_json %||% NA_character_,
-        raw = json_filter
-      )
-    } else {
-      log_inform("Received NA JSON filter")
-      res <- NA_character_
+  if (checkmate::test_string(json_filter, min.chars = 1)) {
+    if (strict) {
+      assert(from_filter_validate(json_filter), "failed to validate message from filter")
     }
-    res
-  })
+    parsed_json <- deserialize_filter_state_from_client(json_filter)
+    log_inform("Received regular JSON filter")
+    res <- list(
+      parsed = parsed_json %||% NA_character_,
+      raw = json_filter
+    )
+  } else {
+    log_inform("Received NA JSON filter")
+    res <- NA_character_
+  }
+  res
 }
 
 binary_serialize_filter_data <- function(x) {
