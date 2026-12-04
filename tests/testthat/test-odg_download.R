@@ -103,4 +103,23 @@ local({
     })
     expect_identical(spy$notifications[[length(spy$notifications)]], ODG$MSG$GENERATION_FAILED)
   })
+
+  test_that("an ill-formed ODG element warns when the session starts, and the app keeps running", {
+    # `codegen` given as a bare function, without `list(pdf = )`
+    ill_formed_module <- table_module
+    ill_formed_module[["server"]] <- function(afmm) {
+      list(to_odg = list(tbl = list(label = "Table", codegen = function(header) "chunk body")))
+    }
+    opts <- odg_options(valid_load_fn)
+    opts[["module_info"]] <- resolve_module_list(list("Table" = ill_formed_module))
+
+    expect_warning(
+      shiny::testServer(app_server_test(opts), {
+        session$setInputs(`filter-filter_state_json_input` = filter_json("AGE"))
+        expect_identical(nrow(filtered_dataset_list()[["adsl"]]), 3L)
+      }),
+      "ODG element `mod1-tbl` will show an error in the output document",
+      fixed = TRUE
+    )
+  })
 })

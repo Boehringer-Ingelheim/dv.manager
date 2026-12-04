@@ -860,11 +860,28 @@ local({
   )
 }
 
+#' Problems with the shape of the `codegen` of an ODG element
+#'
+#' @param codegen `codegen` entry of an ODG element.
+#' @return `[character(0|1)]` What is wrong, empty if `codegen[[ODG$OUTPUT_FORMAT$PDF]]` is a `function(header)`.
+#' @keywords internal
+#' @noRd
+check_odg_codegen <- function(codegen) {
+  chunk <- if (is.list(codegen)) codegen[[ODG$OUTPUT_FORMAT$PDF]] else NULL
+  if (!is.function(chunk) || !"header" %in% names(formals(chunk))) {
+    return(sprintf(
+      "`codegen` must be a list with a `%s` entry that is a `function(header)` returning Rmd markup",
+      ODG$OUTPUT_FORMAT$PDF
+    ))
+  }
+  character(0)
+}
+
 #' Preprocess ODG elements, in the order given
 #'
 #' The `codegen[[ODG$OUTPUT_FORMAT$PDF]]` of an element is a chunk, a `function(header)` returning Rmd markup, which
-#' is inserted verbatim and must contain `header`. A missing chunk, a chunk that fails and a chunk that returns anything
-#' other than a single non-NA string become an error element.
+#' is inserted verbatim and must contain `header`. A `codegen` that `check_odg_codegen()` refuses, a chunk that fails
+#' and a chunk that returns anything other than a single non-NA string become an error element.
 #'
 #' @param odg_elements List of the flattened ODG elements to include; the caller
 #'   filters out unselected ones.
@@ -879,12 +896,14 @@ preprocess_odg_elements <- function(odg_elements) {
     odg_element <- odg_elements[[idx]]
     log_inform(paste0("Processing:", odg_element[["id"]]))
 
-    chunk <- odg_element[["codegen"]][[ODG$OUTPUT_FORMAT$PDF]]
+    # Also checked when the session starts
+    codegen_problems <- check_odg_codegen(odg_element[["codegen"]])
 
-    if (is.null(chunk)) {
-      code <- paste("Error creating", odg_element[["id"]], "Not available in", ODG$OUTPUT_FORMAT$PDF, "format")
+    if (length(codegen_problems) > 0) {
+      code <- paste("Error creating", odg_element[["id"]], codegen_problems)
       kind <- ODG$ELEMENT_KIND$ERROR
     } else {
+      chunk <- odg_element[["codegen"]][[ODG$OUTPUT_FORMAT$PDF]]
       # The chunk places the header itself, e.g. after a `\beginwidepage` whose `\clearpage` would otherwise strand it
       chunk_code <- try(chunk(header = format_odg_element_header(odg_element)), silent = TRUE)
       if (!inherits(chunk_code, "try-error")) {

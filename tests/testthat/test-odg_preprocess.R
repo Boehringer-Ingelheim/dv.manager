@@ -15,13 +15,31 @@ local({
     preprocess_odg_elements(list(el = el))[[1]]
   }
 
+  ill_formed_msg <- "`codegen` must be a list with a `pdf` entry that is a `function(header)` returning Rmd markup"
+
   test_that("preprocess_odg_elements reports an error when the element has no pdf chunk", {
     el <- make_element(NULL)
 
     res <- preprocess_one(el)
 
     expect_identical(res[["kind"]], ODG$ELEMENT_KIND$ERROR)
-    expect_match(res[["code"]], "Not available in pdf format")
+    expect_match(res[["code"]], ill_formed_msg, fixed = TRUE)
+  })
+
+  test_that("preprocess_odg_elements reports an error when the codegen is not a list with a pdf function(header)", {
+    bare_function <- make_element(NULL)
+    bare_function[["codegen"]] <- function(header) "chunk body"
+    els <- list(
+      bare_function = bare_function,
+      string = make_element("chunk body"),
+      no_header = make_element(function() "chunk body")
+    )
+    for (case in names(els)) {
+      res <- preprocess_one(els[[case]])
+
+      expect_identical(res[["kind"]], ODG$ELEMENT_KIND$ERROR, info = case)
+      expect_match(res[["code"]], ill_formed_msg, fixed = TRUE, info = case)
+    }
   })
 
   test_that("preprocess_odg_elements drops the codegen field and keeps the other element fields", {

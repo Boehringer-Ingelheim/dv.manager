@@ -471,6 +471,17 @@ app_server_ <- function(input, output, session, opts) {
                   current_element[["chunk_label"]]
                 ))
               }
+
+              # Warn here on startup. Fail in a controlled way on preprocess step
+              codegen_problems <- check_odg_codegen(current_element[["codegen"]])
+              if (length(codegen_problems) > 0) {
+                log_warn(sprintf(
+                  "ODG element `%s` will show an error in the output document: %s",
+                  current_element[["id"]],
+                  codegen_problems
+                ))
+              }
+
               res[[current_element[["id"]]]] <- current_element
             }
           }
