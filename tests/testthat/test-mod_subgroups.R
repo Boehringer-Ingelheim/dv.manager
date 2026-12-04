@@ -125,4 +125,37 @@ local({
       expect_match(notifications, "[sg-filter] The saved filter `old` was removed.", fixed = TRUE)
     }
   )
+
+  test_that(
+    "the ODG document applies the subgroups the app applied, and leaves out with a warning those it could not" |>
+      vdoc[["add_spec"]](specs$SUBGROUPS$SUBGROUP_BOOKMARKABLE),
+    {
+      apply_in_document <- function(subgroups, incorrect_subgroups, data = dataset_list) {
+        odg_apply_subgroups(data, "adsl", "USUBJID", subgroups, incorrect_subgroups)
+      }
+
+      # Skipped in the app: left out with a warning
+      subgroups <- list(young = two_category_subgroup("AGE"), lost = two_category_subgroup("MISSING"))
+      expect_warning(
+        res <- apply_in_document(subgroups, incorrect_subgroups = "lost"),
+        "Subgroup `lost` is left out, as the app could not apply it",
+        fixed = TRUE
+      )
+      expect_true("young" %in% names(res[["adsl"]]))
+      expect_false("lost" %in% names(res[["adsl"]]))
+
+      # Skipped in the app, applicable to the data of the document: still left out, the data must match the app
+      subgroups <- list(young = two_category_subgroup("AGE"), lost = two_category_subgroup("AGE"))
+      expect_warning(res <- apply_in_document(subgroups, incorrect_subgroups = "lost"), "`lost` is left out")
+      expect_false("lost" %in% names(res[["adsl"]]))
+
+      # Applied in the app, not applicable to the data of the document: stops
+      data_without_age <- dataset_list
+      data_without_age[["adsl"]][["AGE"]] <- NULL
+      expect_error(
+        apply_in_document(list(young = two_category_subgroup("AGE")), character(0), data = data_without_age),
+        "Subgroups applied in the app cannot be applied"
+      )
+    }
+  )
 })

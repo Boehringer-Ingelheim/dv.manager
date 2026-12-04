@@ -535,8 +535,8 @@ build_hardcoded_hash_section <- function(dataset_hashes) {
 }
 
 #' @describeIn odg_exported_functions Apply the subgroups of the app to the dataset list of the ODG document, with
-#'   `apply_subgroups()`. Stops unless the subgroups the app could not apply are the only ones that fail. Returns the
-#'   dataset list with the subgroups.
+#'   `apply_subgroups()`. Applies the subgroups the app applied, and stops if any of them fails. Those the app could
+#'   not apply are left out, with a warning. Returns the dataset list with the subgroups.
 #' @param incorrect_subgroups `[character(n)]` Subgroups the app could not apply.
 #' @export
 odg_apply_subgroups <- function(
@@ -546,19 +546,19 @@ odg_apply_subgroups <- function(
   subgroups,
   incorrect_subgroups
 ) {
-  res_apply_subgroups <- apply_subgroups(dataset_list, subject_filter_dataset_name, filter_key_var, subgroups)
-  # The app leaves out the subgroups it cannot apply, with a warning. The document reloads the data with `load_fn`,
-  # which may return different data than the app holds, so other subgroups may fail
-  incorrect_in_document <- res_apply_subgroups[["result"]][["incorrect_subgroups"]]
-  if (!setequal(incorrect_in_document, incorrect_subgroups)) {
+  # Left out even if the data of this document could take them: the document must hold the same data as the app
+  for (name in incorrect_subgroups) {
+    warning(sprintf("Subgroup `%s` is left out, as the app could not apply it", name), call. = FALSE)
+  }
+  applied_in_app <- subgroups[setdiff(names(subgroups), incorrect_subgroups)]
+
+  res_apply_subgroups <- apply_subgroups(dataset_list, subject_filter_dataset_name, filter_key_var, applied_in_app)
+  # The document reloads the data with `load_fn`, which may return different data than the app holds
+  failed <- res_apply_subgroups[["result"]][["incorrect_subgroups"]]
+  if (length(failed) > 0) {
     stop(paste(
-      "The subgroups cannot be applied as in the app to the data loaded for this document,",
-      "it may differ from the data in the app.",
-      sprintf(
-        "Subgroups not applied in the app: [%s], in this document: [%s].",
-        toString(incorrect_subgroups),
-        toString(incorrect_in_document)
-      ),
+      "Subgroups applied in the app cannot be applied to the data loaded for this document,",
+      "it may differ from the data in the app:",
       paste(res_apply_subgroups[["error_list"]]$get_messages(), collapse = "; ")
     ))
   }
