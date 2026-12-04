@@ -1153,6 +1153,7 @@ new_filter_server <- function(
       problems <- c(problems, checked_saved_states[["problems"]])
 
       if (length(problems) > 0) {
+        problems <- sprintf("[%s] %s", ns_id, problems)
         log_warn(paste(problems, collapse = "\n"))
         shiny::showNotification(shiny::div(lapply(problems, shiny::p)), type = "warning", duration = NULL)
       }

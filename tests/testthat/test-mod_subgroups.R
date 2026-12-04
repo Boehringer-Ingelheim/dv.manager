@@ -93,4 +93,36 @@ local({
       expect_identical(res[["notifications"]], "Filter is not ready")
     }
   )
+
+  test_that(
+    "the warnings of a bookmarked subgroup filter that cannot be loaded name the subgroup filter's id" |>
+      vdoc[["add_spec"]](specs$SUBGROUPS$SUBGROUP_CREATION),
+    {
+      notifications <- character(0)
+      testthat::local_mocked_bindings(
+        showNotification = function(ui, ...) notifications <<- c(notifications, format(ui)),
+        .package = "shiny"
+      )
+      bad_state <- range_json("MISSING", 0, 30)
+      # Not `restored_session()`, which namespaces the ids under the root session, unlike a module under `testServer()`
+      bookmark <- list(
+        `sg-filter-filter_state_json_input` = bad_state,
+        `sg-filter-saved_filter_state_json_msg_input` = list(old = bad_state)
+      )
+      session <- shiny::MockShinySession$new()
+      session$restoreContext <- list(asList = function() list(input = bookmark, values = list()))
+      args <- list(
+        id = "sg",
+        dataset_list = dataset_list,
+        subgroups = list(),
+        incorrect_subgroups = character(0),
+        subject_filter_dataset_name = "adsl",
+        filter_key_var = "USUBJID"
+      )
+      shiny::testServer(mod_subgroup_server, args = args, session = session, {})
+      expect_length(notifications, 1)
+      expect_match(notifications, "[sg-filter] The bookmarked filter was not loaded.", fixed = TRUE)
+      expect_match(notifications, "[sg-filter] The saved filter `old` was removed.", fixed = TRUE)
+    }
+  )
 })
