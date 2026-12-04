@@ -53,14 +53,6 @@ app_server_ <- function(input, output, session, opts) {
   check_data_reload(reload_period)
 
   # TODO: Check when several users load the app datasets are loaded only once
-  # Current state (commit following 4e1cd920e2ef3c247ff5954615fd70d5fdf2af5e)
-  #   - Static dataset lists are not duplicated. R copy on demand prevents this
-  #     - Subgroups add only their new columns per session
-  #     - Filtered_dataset makes a copy of the filtered rows
-  #   - Dataset lists given as functions are generally duplicated once sessions use two or more of them.
-  #     - `cache_dataset_list_function()` holds a single list per process: a session on FN2 replaces the cached FN1, the
-  #     sessions on FN1 keep their copy, and the next FN1 session loads a second copy. Not sure we want to touch this
-  #     currently as one session per pod is expected.
 
   # TODO: Run checkers more efficiently
 
