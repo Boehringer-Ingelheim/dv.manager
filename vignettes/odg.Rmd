@@ -13,7 +13,7 @@ knitr::opts_chunk$set(collapse = TRUE, comment = "#>", eval = FALSE)
 
 ## Goal
 
-Creates an Rmd document that is renderd into a PDF with the selected outputs in the application.
+Creates an Rmd document that is rendered into a PDF with the selected outputs in the application.
 
 - On: `run_app(..., enable_odg = TRUE)`.
 - Dataset list needs a `load_fn` attribute: a function with no arguments and independent from its parent environment.
@@ -141,11 +141,10 @@ Chunk labels must be unique in the document. As convention we reuse the Shiny id
 - `<module_id>-`: the module's chunks.
   - The module labels its own chunks. Every chunk must be labelled using the shiny namespace (`session$ns(NULL)` for a single chunk).
   Any other id that must be unique in the document (e.g. LaTeX link targets) must be labelled and namespaced also.
-    - Unlabelled chunks are also an option, knitr numbers them.
 
 ## Code formatting with air
 
-The data source code dv.manager writes into the document is formatted with [air], found with the following logic.
+The data source code dv.manager writes into the document is formatted with `air`, found with the following logic.
 Module chunks are inserted as they are.
 
 1. `options(dv_odg_air_path = "/path/to/air")`
