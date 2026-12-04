@@ -206,7 +206,7 @@ ODG <- local({
       FILTER_INFO = odg_var("filter_info"),
       UNFILTERED_INFO_DATASET_LIST = odg_var("unfiltered_dataset_list_with_filter_info"),
       FILTERED_DATASET_LIST = odg_var("filtered_dataset_list"),
-      FILTER_TXT_TREE_ = odg_var("filter_odg")
+      FILTER_TXT_TREE_ = odg_var("filter_txt_tree")
     ),
     RESERVED_NAMESPACE = reserved_namespace,
     # Templates refer to them as `{{<NAME>}}`

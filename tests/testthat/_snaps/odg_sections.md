@@ -175,12 +175,12 @@
       \begin{verbatim}
       
       ```{r odg-filter_odg_txt, echo = FALSE, results='asis'}
-      odg_filter_odg <- dv.manager::txt_tree_from_filter_info(
+      odg_filter_txt_tree <- dv.manager::txt_tree_from_filter_info(
         odg_dataset_list,
         odg_filter_info[["result"]][["filter_info"]],
         odg_filter_json
       )
-      cat(odg_filter_odg[["txt"]])
+      cat(odg_filter_txt_tree[["txt"]])
       ```
       
       \end{verbatim}
@@ -201,7 +201,7 @@
       
       ```{r odg-filter_odg_reference_list, echo = FALSE, results='asis'}
       local({
-        references <- odg_filter_odg[["references"]]
+        references <- odg_filter_txt_tree[["references"]]
         if (length(references) == 0) {
           cat("No references found")
         } else {
