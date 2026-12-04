@@ -1008,9 +1008,11 @@ check_filter_state <- function(json_filter, dataset_list, filter_key_var) {
     return(character(0))
   }
 
+  # nolint start
   # if (!isTRUE(from_filter_validate(json_filter))) {
   #   return("It is not a filter state.")
   # }
+  # nolint end
   # get_filter_info_sep() rejects most non-schema compliant states.
   # Some  json will pass but they should be harmless (app starts and nothing is broken).
   # They should be hand-modified, the app does not produce them:

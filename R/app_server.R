@@ -94,6 +94,7 @@ app_server_ <- function(input, output, session, opts) {
     } else {
       subgroups <- list()
     }
+    subgroups
   })
 
   applied_subgroups <- local({
