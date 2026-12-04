@@ -992,7 +992,7 @@ filter_info_from_json <- function(dataset_list, json_filter, filter_key_var) {
 #'
 #' @param json_filter JSON filter state
 #' @param dataset_list dataset_list
-#' @param filter_key_var
+#' @param filter_key_var key var for filtering
 #' @return A character vector with the problems found, empty if the state is correct.
 #' @details dataset_list name inside the filter is irrelevant
 #' @keywords internal
@@ -1069,6 +1069,18 @@ check_saved_filter_states <- function(saved_states, dataset_list, filter_key_var
   list(saved_states = saved_states[keep], problems = problems)
 }
 
+#' Filter server
+#'
+#' @param id `[character(1)]` Module id.
+#' @param dataset_list `[list]` Dataset list with a `dataset_list_name` attribute.
+#' @param filter_key_var `[character(1)]` Subject ID variable.
+#' @param skip_dataset_filters `[logical(1)]` Leave out the dataset filters, only the subject filter is shown.
+#' @param state `[character(1) | NULL]` Default filter state JSON, used when the bookmark has none or it does not apply.
+#' @param saved_states `[list | NULL]` Saved filter state JSONs named by their saved name, used when the bookmark has
+#'   none. No caller passes it yet.
+#' @return `[reactive]` Filter state JSON as the filter UI sends it.
+#' @keywords internal
+#' @noRd
 new_filter_server <- function(
   id,
   dataset_list,

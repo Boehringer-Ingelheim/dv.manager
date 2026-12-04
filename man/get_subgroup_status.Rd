@@ -2,19 +2,19 @@
 % Please edit documentation in R/mod_subgroups.R
 \name{get_subgroup_status}
 \alias{get_subgroup_status}
-\title{Status of each subgroup being edited against the ones applied in the tab}
+\title{Status of each subgroup in the module vs those already applied}
 \usage{
 get_subgroup_status(draft, applied)
 }
 \arguments{
-\item{draft}{\verb{[list]} subgroup definitions being edited}
+\item{draft}{\verb{[list]} being edited, named by subgroup, contains the filter}
 
-\item{applied}{\verb{[list]} subgroup definitions applied in the tab}
+\item{applied}{\verb{[list]}  applied in the tab, named by subgroup, contains the filter}
 }
 \value{
-\verb{[character(n)]} one of \code{STATUS_SG} per subgroup, named by subgroup, \code{draft} order then the removed ones
+\verb{[character(n)]} one of STATUS_SG per subgroup, named by subgroup, sorted as in draft
 }
 \description{
-Status of each subgroup being edited against the ones applied in the tab
+Status of each subgroup in the module vs those already applied
 }
 \keyword{internal}
