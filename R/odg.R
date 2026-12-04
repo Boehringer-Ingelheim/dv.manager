@@ -327,13 +327,6 @@ knitr::knit_hooks$set(
 
 )--"
 
-  # Currently code is attached to the PDF file
-  #   r"--(
-  # # Annex: Code
-
-  # ```{r odg-show-code, ref.label = setdiff(knitr::all_labels(), c("odg-setup", "odg-show-code")), echo=TRUE, eval=FALSE} # nolint
-  # ```
-  # )--"
 
   ODG[["TEMPLATES"]][["FOOTER"]] <- r"--(
 ```{r {{WARNINGS_SUMMARY}}, echo=FALSE, results='asis'}
