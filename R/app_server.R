@@ -430,6 +430,14 @@ app_server_ <- function(input, output, session, opts) {
   ### ODG
   if (isTRUE(opts[["enable_odg"]])) {
     local({
+      load_fn <- attr(dataset_list, "load_fn")
+      load_fn_problem <- character(0)
+      if (is.null(load_fn)) {
+        load_fn_problem <- "No `load_fn` attribute found."
+      } else if (!checkmate::test_function(load_fn, nargs = 0)) {
+        load_fn_problem <- "`load_fn` must be a function without arguments."
+      }
+
       # Flatten ODG elements and set defaults for missing entries
       odg_elements <- local({
         res <- list()
@@ -509,20 +517,17 @@ app_server_ <- function(input, output, session, opts) {
 
       is_output_selected_for_odg <- NULL # TODO replace by reactiveValue so it can be used in the testServer?
       shiny::observeEvent(input[[ODG$ID$ODG_CODE_MENU]], {
-        load_fn <- attr(dataset_list, "load_fn")
-        # It goes into the document without its environment, see vignette("odg")
-        if (!checkmate::test_function(load_fn, nargs = 0)) {
+        if (length(load_fn_problem) > 0) {
           dataset_list_name <- attr(dataset_list, "dataset_list_name")
           user_msg <- sprintf(
             "Current dataset list `%s` is not configured for generating output documentation.",
             dataset_list_name
           )
-          dev_msg <- sprintf(
+          log_warn(sprintf(
             "Generating output documentation not possible for `%s`. %s",
             dataset_list_name,
-            if (is.null(load_fn)) "No `load_fn` attribute found." else "`load_fn` must be a function without arguments."
-          )
-          log_warn(dev_msg)
+            load_fn_problem
+          ))
           shiny::showNotification(user_msg, type = "error")
           shiny::req(FALSE)
         }
@@ -561,12 +566,8 @@ app_server_ <- function(input, output, session, opts) {
               document_name <- sanitize_odg_file_name(input[[ODG$ID$FILE_NAME]])
 
               # The ODG menu already refuses to open for such a `load_fn`, the download does not rely on it
-              load_fn <- attr(dataset_list, "load_fn")
-              if (!checkmate::test_function(load_fn, nargs = 0)) {
-                stop(sprintf(
-                  "`load_fn` of dataset list `%s` must be a function without arguments",
-                  attr(dataset_list, "dataset_list_name")
-                ))
+              if (length(load_fn_problem) > 0) {
+                stop(load_fn_problem)
               }
 
               # The dataset list and the subgroups are fixed for the session, only the filter is read now.
