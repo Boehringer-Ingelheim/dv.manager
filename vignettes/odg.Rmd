@@ -119,7 +119,8 @@ list(
 The document is rebuilt from code, so every value taken from the app is written into the Rmd as text. The PDF is
 always self-consistent: the code in the Rmd produces exactly the PDF.
 
-- **Data:** reloaded by `load_fn`, never written as text, so it is exact.
+- **Data:** reloaded by `load_fn`, exact as far as no literals with precision beyond 15 digits are written inside
+the `load_fn`.
 - **Filter and subgroups:** written as the JSON text the app received, and parsed by the same function in the app and
   in the document. Range bounds are exact, so the document keeps the same rows as the app.
 - **Values a module writes into its code** with `deparse()`/`deparse1()`:
