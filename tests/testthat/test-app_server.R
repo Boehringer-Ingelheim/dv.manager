@@ -410,14 +410,15 @@ test_that("app_server_ errors when a module has ODG elements unnamed or repeated
     )
   }
   msg <- "ODG elements for module mod_odg are not named or names are not unique"
+  element <- function(label) list(label = label, codegen = list(pdf = function(header) ""))
 
-  unnamed <- odg_testing_options(list(list(label = "a"), list(label = "b")))
+  unnamed <- odg_testing_options(list(element("a"), element("b")))
   expect_error(shiny::testServer(app_server_test(unnamed), {}), msg)
 
-  repeated <- odg_testing_options(list(x = list(label = "a"), x = list(label = "b")))
+  repeated <- odg_testing_options(list(x = element("a"), x = element("b")))
   expect_error(shiny::testServer(app_server_test(repeated), {}), msg)
 
-  unique_names <- odg_testing_options(list(x = list(label = "a"), y = list(label = "b")))
+  unique_names <- odg_testing_options(list(x = element("a"), y = element("b")))
   expect_no_error(shiny::testServer(app_server_test(unique_names), {}))
 })
 
@@ -432,9 +433,10 @@ test_that("app_server_ errors when two ODG elements end up with the same chunk l
     )
   }
   odg_module <- function(module_id, element_names) {
+    element <- list(codegen = list(pdf = function(header) ""))
     list(
       ui = function(module_id) NULL,
-      server = function(afmm) list(to_odg = stats::setNames(lapply(element_names, function(x) list()), element_names)),
+      server = function(afmm) list(to_odg = stats::setNames(rep(list(element), length(element_names)), element_names)),
       module_id = module_id
     )
   }
