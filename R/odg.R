@@ -237,8 +237,8 @@ ODG <- local({
       DATA_SOURCE = odg_ns("data_source"),
       DYNAMIC_DATA_HASH = odg_ns("dynamic_data_hash"),
       DATA_MODIFICATION_DATES = odg_ns("data_modification_dates"),
-      FILTER_TXT = odg_ns("filter_odg_txt"),
-      FILTER_REFERENCE_LIST = odg_ns("filter_odg_reference_list"),
+      FILTER_TXT = odg_ns("filter_txt"),
+      FILTER_REFERENCE_LIST = odg_ns("filter_reference_list"),
       SESSION_INFO = odg_ns("session_info"),
       WARNINGS_SUMMARY = odg_ns("warnings_summary")
     ),
@@ -347,7 +347,6 @@ knitr::knit_hooks$set(
 ```
 
 )--"
-
 
   ODG[["TEMPLATES"]][["FOOTER"]] <- r"--(
 ```{r {{WARNINGS_SUMMARY}}, echo=FALSE, results='asis'}

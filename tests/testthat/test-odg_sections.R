@@ -109,7 +109,7 @@ local({
     # Run the generated chunk as the rendered document would
     chunk <- regmatches(
       section,
-      regexpr("(?s)```\\{r odg-filter_odg_reference_list[^\n]*\n\\K.*?(?=\n```)", section, perl = TRUE)
+      regexpr("(?s)```\\{r odg-filter_reference_list[^\n]*\n\\K.*?(?=\n```)", section, perl = TRUE)
     )
     printed <- utils::capture.output(
       eval(
