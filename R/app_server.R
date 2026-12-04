@@ -449,7 +449,6 @@ app_server_ <- function(input, output, session, opts) {
 
               first_module_element <- jdx == 1
               current_element[["label"]] <- current_element[["label"]] %||% current_element_list_nm
-              current_element[["info"]] <- current_element[["info"]] %||% current_element[["label"]]
               current_element[["id"]] <- paste0(module_id, "-", current_element_list_nm)
               current_element[["is_first_module_element"]] <- first_module_element
               current_element[["module_name"]] <- module_name
