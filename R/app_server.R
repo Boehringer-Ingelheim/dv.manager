@@ -57,8 +57,8 @@ app_server_ <- function(input, output, session, opts) {
   # TODO: Run checkers more efficiently
 
   dataset_list <- local({
-    ..t$add_period("selected_dataset_list", TRUE)
-    on.exit(..t$add_period("selected_dataset_list", FALSE))
+    ..t$add_period("dataset_list preparation", TRUE)
+    on.exit(..t$add_period("dataset_list preparation", FALSE))
 
     if (length(dataset_lists) > 0) {
       dataset_list_name <- bmk_input[[ns(ID$DATASET_LIST_SELECTOR)]]
