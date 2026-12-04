@@ -70,4 +70,25 @@ test_that(
   }
 )
 
+# Testing format_date_range ----
+
+test_that(
+  vdoc[["add_spec"]](
+    "format_date_range shows the range, one date when both ends are equal, and 'Date unavailable' otherwise",
+    c(specs$DATASETS$DATASET_LIST_MOD_DATE_RANGE)
+  ),
+  {
+    d1 <- lubridate::ymd_hms("2021-01-13 00:00:00")
+    d2 <- lubridate::ymd_hms("2021-01-16 00:00:00")
+
+    expect_identical(format_date_range(c(d1, d2)), "2021-Jan-13 (UTC) - 2021-Jan-16 (UTC)")
+    expect_identical(format_date_range(c(d1, d1)), "2021-Jan-13 (UTC)")
+    expect_identical(format_date_range(as.Date(c(d1, d2))), "2021-Jan-13 (UTC) - 2021-Jan-16 (UTC)")
+    # `NULL` is the attribute of a dataset list the app did not prepare
+    for (date_range in list(c(NA, NA), c(d1, NA), NULL, d1)) {
+      expect_identical(format_date_range(date_range), "Date unavailable")
+    }
+  }
+)
+
 # nolint end

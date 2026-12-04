@@ -65,10 +65,12 @@ get_date_range <- function(x) {
 
 #' @describeIn odg_exported_functions Format the `date_range` attribute that `add_date_range()` sets, as the app
 #'   header shows it. Returns a single string.
-#' @param date_range `[POSIXct(2)]` As set by `add_date_range()`.
+#' @param date_range `[POSIXct(2) | Date(2)]` As set by `add_date_range()`.
 #' @export
 format_date_range <- function(date_range) {
-  if (any(is.na(date_range))) {
+  is_date_pair <- checkmate::test_posixct(date_range, len = 2, any.missing = FALSE) ||
+    checkmate::test_date(date_range, len = 2, any.missing = FALSE)
+  if (!is_date_pair) {
     return("Date unavailable")
   }
   dr <- format(date_range, "%Y-%b-%d (%Z)")
