@@ -362,8 +362,8 @@ if (n == 0) {
   items <- sprintf(
     "\\item \\textbf{[%s]} \\texttt{%s}: %s",
     toupper(.condition_log$type),
-    gt::escape_latex(.condition_log$chunk),
-    gt::escape_latex(.condition_log$message)
+    dv.manager::odg_escape_latex(.condition_log$chunk),
+    dv.manager::odg_escape_latex(.condition_log$message)
   )
   cat("```{=latex}", "\\begin{itemize}", items, "\\end{itemize}", "```", sep = "\n")
 }
@@ -411,7 +411,14 @@ paste_with_blank_lines <- function(...) {
 # TODO: An overkill but for the moment we depend on gt to print latex table
 # IN the future we can do our own implementation
 # call instead of copy otherwhise error of missing imports appear
-escape_latex <- function(...) gt::escape_latex(...)
+#' @describeIn odg_exported_functions Escape text for LaTeX, also inside a pandoc `{=latex}` block: the characters
+#'   `gt::escape_latex()` escapes, plus the backtick, as a line starting with three of them ends the block. Returns
+#'   `text` escaped.
+#' @param text `[character]` Text from the app or the data.
+#' @export
+odg_escape_latex <- function(text) {
+  gsub("`", "\\textasciigrave{}", gt::escape_latex(text), fixed = TRUE)
+}
 
 #' Section header of an ODG element
 #'
@@ -423,8 +430,8 @@ escape_latex <- function(...) gt::escape_latex(...)
 #' @noRd
 format_odg_element_header <- function(x) {
   paste_with_blank_lines(
-    if (x[["is_first_module_element"]]) paste0("\\section{", escape_latex(x[["module_name"]]), "}"),
-    paste0("\\subsection{", escape_latex(x[["label"]]), "}"),
+    if (x[["is_first_module_element"]]) paste0("\\section{", odg_escape_latex(x[["module_name"]]), "}"),
+    paste0("\\subsection{", odg_escape_latex(x[["label"]]), "}"),
     ""
   )
 }
@@ -443,7 +450,7 @@ ODG_ELEMENT_FORMATTERS <- local({
   res[[ODG$ELEMENT_KIND$ERROR]] <- function(x) {
     paste_with_blank_lines(
       format_odg_element_header(x),
-      paste0("```{=latex}\n\\alertwarning{", escape_latex(x[["code"]]), "}\n```")
+      paste0("```{=latex}\n\\alertwarning{", odg_escape_latex(x[["code"]]), "}\n```")
     )
   }
   # Chunks already hold their header, see `preprocess_odg_elements()`
@@ -896,7 +903,7 @@ local({
     for (idx in seq_along(references)) {
       values <- paste0(
         "\\texttt{\"",
-        gt::escape_latex(as.character(references[[idx]])),
+        dv.manager::odg_escape_latex(as.character(references[[idx]])),
         "\"}",
         collapse = " "
       )
