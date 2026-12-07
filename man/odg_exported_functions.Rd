@@ -11,6 +11,7 @@
 \alias{get_filtered_dataset_list}
 \alias{txt_tree_from_filter_info}
 \alias{apply_subgroups}
+\alias{odg_escape_latex}
 \alias{odg_apply_subgroups}
 \alias{odg_unfiltered_dataset_list_with_filter_info}
 \alias{utils_latex_tables}
@@ -40,6 +41,8 @@ apply_subgroups(
   filter_key_var,
   subgroups
 )
+
+odg_escape_latex(text)
 
 odg_apply_subgroups(
   dataset_list,
@@ -93,6 +96,8 @@ prepare_dataset_list(dataset_list, dataset_list_name)
 
 \item{subgroups}{Named list of subgroup definitions (\code{label}, \code{cat_labels}, \code{cat_filters}).}
 
+\item{text}{\verb{[character]} Text from the app or the data.}
+
 \item{incorrect_subgroups}{\verb{[character(n)]} Subgroups the app could not apply.}
 
 \item{unfiltered_dataset_list}{Dataset list with the subgroups, before the filter.}
@@ -133,6 +138,10 @@ digits; a bound that needs more is marked \code{(rounded)}, while the filter app
 
 \item \code{apply_subgroups()}: Apply configured subgroups to the subject-level dataset. Returns
 \code{list(result = safe_list(dataset_list, correct_subgroups, incorrect_subgroups), error_list)}.
+
+\item \code{odg_escape_latex()}: Escape text for LaTeX, also inside a pandoc \verb{\{=latex\}} block: the characters
+\code{gt::escape_latex()} escapes, plus the backtick, as a line starting with three of them ends the block. Returns
+\code{text} escaped.
 
 \item \code{odg_apply_subgroups()}: Apply the subgroups of the app to the dataset list of the ODG document, with
 \code{apply_subgroups()}. Applies the subgroups the app applied, and stops if any of them fails. Those the app could

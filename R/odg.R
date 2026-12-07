@@ -835,7 +835,7 @@ These dates are calculated while generating the output documentation.
   )
 }
 
-#' Markdown section wrapping the filter description in a verbatim block
+#' Markdown section printing the filter description in a verbatim block
 #'
 #' Defines the `ODG$VARNAME$FILTER_TXT_TREE_` variable of the document, `txt_tree_from_filter_info()`'s
 #' `list(txt =, references =)`, which `build_filter_reference_section()` reads.
@@ -845,9 +845,14 @@ These dates are calculated while generating the output documentation.
 #' @noRd
 build_filter_txt_section <- function() {
   # Not in local block because the value is consumed later in the reference section
-  template <- r"--(## Filters:
 
-\begin{verbatim}
+  # This block is wrapped in \being{verbatim} it is possible to break the block, or inject some code by closing it early
+  # The way to close it is using "\{verbatim}" in some of the fields, either value or name. We go a strict, but simple
+  # route by replacing all "\" characters with "/". We assume a low prevalence of this character in general less
+  # in a filter and less in an ODG document so the impact should be minimal. Nonetheless we include a warning in the
+  # section when this replacement takes place.
+
+  template <- r"--(## Filters:
 
 ```{r {{FILTER_TXT}}, echo = FALSE, results='asis'}
 {{FILTER_TXT_TREE_VAR}} <- dv.manager::txt_tree_from_filter_info(
@@ -855,10 +860,14 @@ build_filter_txt_section <- function() {
   {{FILTER_INFO_VAR}}[["result"]][["filter_info"]],
   {{FILTER_JSON_VAR}}
 )
-cat({{FILTER_TXT_TREE_VAR}}[["txt"]])
+local({
+  txt <- {{FILTER_TXT_TREE_VAR}}[["txt"]]
+  if (grepl("\\", txt, fixed = TRUE)) {
+    cat("Note: backslashes (`\\`) in the filter description are printed as slashes (`/`).\n\n")
+  }
+  cat("\\begin{verbatim}", gsub("\\", "/", txt, fixed = TRUE), "\\end{verbatim}", sep = "\n")
+})
 ```
-
-\end{verbatim}
 
 An explicit call to the filter and parameters used can be found in the code that accompanies this output
 documentation. Range bounds marked {{ROUNDED_BOUND}} are printed with 15 significant digits, the filter applies their
