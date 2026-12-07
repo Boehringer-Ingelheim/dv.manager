@@ -114,9 +114,13 @@ local({
   }
 
   test_that("the generated code keeps the subgroups the app left out when the data is the same", {
-    res <- doc_filtered_dataset_list(
-      list(valid = subgroup(range_json("AGE", 0, 30)), failing = subgroup(range_json("MISSING", 0, 30))),
-      doc_dataset_list = app_selected_dataset_list
+    expect_warning(
+      res <- doc_filtered_dataset_list(
+        list(valid = subgroup(range_json("AGE", 0, 30)), failing = subgroup(range_json("MISSING", 0, 30))),
+        doc_dataset_list = app_selected_dataset_list
+      ),
+      "Subgroup `failing` is left out, as the app could not apply it",
+      fixed = TRUE
     )
 
     expect_identical(names(res[["app"]][["adsl"]]), c("USUBJID", "AGE", "valid"))
@@ -144,7 +148,7 @@ local({
     expect_s3_class(res[["doc"]], "error")
     expect_match(
       conditionMessage(res[["doc"]]),
-      "may differ from the data in the app.*not applied in the app: \\[\\], in this document: \\[valid\\]"
+      "Subgroups applied in the app cannot be applied.*may differ from the data in the app"
     )
     expect_match(conditionMessage(res[["doc"]]), "Skipping subgroup: `valid`", fixed = TRUE)
   })
