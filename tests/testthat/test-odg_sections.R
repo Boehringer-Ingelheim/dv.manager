@@ -105,8 +105,66 @@ local({
     expect_identical(res[["printed"]], "**name**: `a` **modification time**: Time not available")
   })
 
-  test_that("build_filter_txt_section wraps the filter code in verbatim tags", {
+  test_that("build_filter_txt_section prints the filter description in a verbatim block, without backslashes", {
     expect_snapshot(cat(build_filter_txt_section()))
+  })
+
+  # Run the generated chunk as the rendered document would, for a filter selecting `values` of `SEX`
+  run_filter_txt_chunk <- function(values) {
+    section <- build_filter_txt_section()
+    chunk <- regmatches(section, regexpr("(?s)```\\{r odg-filter_txt[^\n]*\n\\K.*?(?=\n```)", section, perl = TRUE))
+    adsl <- data.frame(USUBJID = c("S1", "S2"), SEX = c("F", "M"))
+    attr(adsl, "meta") <- list(mtime = as.POSIXct("2026-01-01", tz = "UTC"))
+    dataset_list <- prepare_dataset_list(list(adsl = adsl), "DL")
+    filter_json <- as.character(jsonlite::toJSON(
+      list(
+        dataset_list_name = "DL",
+        filters = list(
+          datasets_filter = list(children = list()),
+          subject_filter = list(
+            children = list(list(
+              kind = "filter",
+              dataset = "adsl",
+              operation = "select_subset",
+              variable = "SEX",
+              values = as.list(values),
+              include_NA = FALSE
+            ))
+          )
+        )
+      ),
+      auto_unbox = TRUE
+    ))
+    envir <- new.env()
+    envir[[ODG$VARNAME$DATASET_LIST]] <- dataset_list
+    envir[[ODG$VARNAME$FILTER_JSON]] <- filter_json
+    envir[[ODG$VARNAME$FILTER_INFO]] <- filter_info_from_json(dataset_list, filter_json, "USUBJID")
+    utils::capture.output(eval(parse(text = chunk), envir))
+  }
+
+  test_that("build_filter_txt_section prints backslashes as slashes, with a note before the description", {
+    printed <- run_filter_txt_chunk(c("F", "a\\end{verbatim}b"))
+    expect_match(printed[[1]], "^Note: backslashes .* are printed as slashes")
+    block <- printed[seq(which(printed == "\\begin{verbatim}") + 1, which(printed == "\\end{verbatim}") - 1)]
+    expect_false(any(grepl("\\", block, fixed = TRUE)))
+    expect_true(any(grepl("a/end{verbatim}b", block, fixed = TRUE)))
+  })
+
+  test_that("build_filter_txt_section prints no note when the description has no backslash", {
+    printed <- run_filter_txt_chunk("F")
+    expect_identical(printed[[1]], "\\begin{verbatim}")
+    expect_false(any(grepl("Note:", printed, fixed = TRUE)))
+  })
+
+  test_that("odg_escape_latex escapes LaTeX and the backticks that would end a `{=latex}` block", {
+    expect_identical(
+      odg_escape_latex(c("\\end{verbatim}", "```", "_%$#&~^")),
+      c(
+        "\\textbackslash{}end\\{verbatim\\}",
+        "\\textasciigrave{}\\textasciigrave{}\\textasciigrave{}",
+        "\\_\\%\\$\\#\\&\\textasciitilde{}\\textasciicircum{}"
+      )
+    )
   })
 
   test_that("build_filter_reference_section wraps the filter reference code so pandoc does not read it as markdown", {

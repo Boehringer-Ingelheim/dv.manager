@@ -125,6 +125,7 @@ list(
   - `UNFILTERED_INFO_DATASET_LIST`: the dataset list with the filter information, kept for backward compatibility.
 - `dv.manager::utils_latex_tables` holds the helpers dv.manager uses to print data.frames and `gt` tables as LaTeX
   tables.
+- `dv.manager::odg_escape_latex()` escapes text for LaTeX, see "Writing text into the PDF".
 
 ## Writing values into the code
 
@@ -154,6 +155,25 @@ deparse_safe_names(x)
   names.
 - Without `"niceNames"`, names are written as an escaped string vector, `structure(..., names = c(...))`, which parses
   back to the same value at any depth. Values without names are written the same as with `deparse1()`.
+
+## Writing text into the PDF
+
+LaTeX can run commands from the text it prints, and read files on the server with them (`\input`). A chunk that prints
+text from the app or the data as LaTeX (`results = 'asis'`) must escape it with `dv.manager::odg_escape_latex()` and
+print it in a `{=latex}` block, which pandoc passes to LaTeX without reading it:
+
+```{r}
+cat("```{=latex}", dv.manager::odg_escape_latex(txt), "```", sep = "\n")
+```
+
+- `odg_escape_latex()` escapes the characters `gt::escape_latex()` escapes, plus the backtick: a line starting with
+  three of them would end the `{=latex}` block.
+- **A raw `\begin{verbatim}` block** needs extra attention as it keeps spaces and line breaks, but no escaping makes it
+safe it prints escapes as
+  they are. Pandoc and LaTeX disagree on where it ends. Pandoc ends it at `\end {verbatim}` too, LaTeX doesn't, and
+  markdown in between can make pandoc write an `\end{verbatim}` that ends it for LaTeX. Only text without backslashes
+  can't end it. Therefore a simple, strict, option is to replace all "\" with "/". This is the strategy we took in the
+  Filter section.
 
 ## Precision of the values written into the document
 

@@ -844,10 +844,12 @@ These dates are calculated while generating the output documentation.
 #' @keywords internal
 #' @noRd
 build_filter_txt_section <- function() {
-  # Not in local block because the value is consumed later in the reference section
+  # The tree variable is not in a local block because the reference section reads it later
 
-  # This block is wrapped in \being{verbatim} it is possible to break the block, or inject some code by closing it early
-  # The way to close it is using "\{verbatim}" in some of the fields, either value or name. We go a strict, but simple
+  # This block is wrapped in "\begin{verbatim}"" it is possible to break the block, or inject some code by closing it early
+  # The way to close it is using "\end{verbatim}" and other variations in some of the fields, either value or name.
+  # As the number of variations (pandoc + LaTeX have opinions on when to end the block) is wide and may change
+  # across versions, We go a strict, but simple,
   # route by replacing all "\" characters with "/". We assume a low prevalence of this character in general less
   # in a filter and less in an ODG document so the impact should be minimal. Nonetheless we include a warning in the
   # section when this replacement takes place.

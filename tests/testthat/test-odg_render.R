@@ -249,6 +249,105 @@ local({
     expect_match(pdf_txt, "[WARNING] mod_1-warn", fixed = TRUE)
   })
 
+  test_that("the PDF filter sections print crafted filter values as text, without running them as LaTeX", {
+    stop_if_cannot_render()
+    stop_if_no_pdftotext()
+
+    zip_path <- tempfile(fileext = ".zip")
+    unzip_dir <- tempfile()
+    secret_file <- tempfile(fileext = ".tex")
+    on.exit(unlink(c(zip_path, unzip_dir, secret_file), recursive = TRUE), add = TRUE)
+    # The file the values try to read into the PDF
+    writeLines("SECRET-FILE-CONTENT", secret_file)
+    input_secret <- sprintf("\\input{%s}", normalizePath(secret_file, winslash = "/"))
+
+    tree_values <- c(
+      # Ends a raw verbatim block, for pandoc and for LaTeX
+      paste0("\\end{verbatim}", input_secret, "\\begin{verbatim}"),
+      # Ends it for pandoc only, then the indented line makes pandoc write an `\end{verbatim}` that ends it for LaTeX
+      paste0("\\end {verbatim}\n\n    x\n\n", input_secret, "\n\n\\begin{verbatim}"),
+      # Closes a `{=latex}` block
+      paste0("y\n```\n\n", input_secret, "\n\n```{=latex}\nz"),
+      "& {x} _%$#~^ `q` \\a"
+    )
+    # More than 5 values go to the filter references, where a value can't hold a blank line (`\texttt` refuses it)
+    reference_values <- c("F", "M", "r1", "r2", "r3", paste0("y\n```\n", input_secret))
+
+    subset_filter <- function(values) {
+      list(
+        kind = "filter",
+        dataset = "adsl",
+        operation = "select_subset",
+        variable = "SEX",
+        values = as.list(values),
+        include_NA = FALSE
+      )
+    }
+    filter_json <- as.character(jsonlite::toJSON(
+      list(
+        dataset_list_name = "DL",
+        filters = list(
+          datasets_filter = list(children = list()),
+          subject_filter = list(
+            children = list(list(
+              kind = "row_operation",
+              operation = "and",
+              children = list(
+                # No subject has these values, `not` keeps them all
+                list(kind = "row_operation", operation = "not", children = list(subset_filter(tree_values))),
+                subset_filter(reference_values)
+              )
+            ))
+          )
+        )
+      ),
+      auto_unbox = TRUE
+    ))
+    data_code <- build_odg_data_code(
+      load_fn = function() list(adsl = data.frame(USUBJID = c("S1", "S2"), SEX = c("F", "M"))),
+      dataset_list_name = "DL",
+      subject_filter_dataset_name = "adsl",
+      filter_key_var = "USUBJID",
+      subgroups = list(),
+      incorrect_subgroups = character(0),
+      filter_json = filter_json
+    )
+    rmd <- build_odg_rmd(
+      list(),
+      data_code = data_code,
+      sections = list(
+        date = "",
+        hardcoded_hash = "",
+        dynamic_hash = "",
+        filter_txt = build_filter_txt_section(),
+        filter_reference = build_filter_reference_section()
+      ),
+      templates = list(header = ODG$TEMPLATES$HEADER, session_info = "", footer = ODG$TEMPLATES$FOOTER)
+    )
+    header <- paste(
+      readLines(system.file("odg_files/header.tex", package = "dv.manager", mustWork = TRUE), warn = FALSE),
+      collapse = "\n"
+    )
+
+    result <- render_odg_document(rmd, header, function(pdf, attachment) invisible(NULL), zip_path, "odg")
+    expect_identical(attr(result, "error_msg"), character(0))
+
+    utils::unzip(zip_path, exdir = unzip_dir)
+    txt_file <- file.path(unzip_dir, "odg.txt")
+    system2("pdftotext", c("-raw", shQuote(file.path(unzip_dir, "odg.pdf")), shQuote(txt_file)))
+    # Line breaks and indentation are not compared
+    squish <- function(x) gsub("\\s+", " ", paste(x, collapse = " "))
+    pdf_txt <- squish(readLines(txt_file, warn = FALSE))
+    expect_false(grepl("SECRET-FILE-CONTENT", pdf_txt, fixed = TRUE))
+    # The filter description prints backslashes as slashes, and says so
+    expect_match(pdf_txt, "Note: backslashes (\\) in the filter description are printed as slashes (/).", fixed = TRUE)
+    for (value in tree_values) {
+      expect_match(pdf_txt, squish(gsub("\\", "/", value, fixed = TRUE)), fixed = TRUE)
+    }
+    # The filter references print it as is
+    expect_match(pdf_txt, squish(reference_values[[6]]), fixed = TRUE)
+  })
+
   # A chunk printing a table as dv.manager used to place it: in a wide page
   table_chunk <- function(label, code) {
     paste_with_blank_lines(

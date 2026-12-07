@@ -165,14 +165,12 @@
       
       These dates are calculated while generating the output documentation.
 
-# build_filter_txt_section wraps the filter code in verbatim tags
+# build_filter_txt_section prints the filter description in a verbatim block, without backslashes
 
     Code
       cat(build_filter_txt_section())
     Output
       ## Filters:
-      
-      \begin{verbatim}
       
       ```{r odg-filter_txt, echo = FALSE, results='asis'}
       odg_filter_txt_tree <- dv.manager::txt_tree_from_filter_info(
@@ -180,10 +178,14 @@
         odg_filter_info[["result"]][["filter_info"]],
         odg_filter_json
       )
-      cat(odg_filter_txt_tree[["txt"]])
+      local({
+        txt <- odg_filter_txt_tree[["txt"]]
+        if (grepl("\\", txt, fixed = TRUE)) {
+          cat("Note: backslashes (`\\`) in the filter description are printed as slashes (`/`).\n\n")
+        }
+        cat("\\begin{verbatim}", gsub("\\", "/", txt, fixed = TRUE), "\\end{verbatim}", sep = "\n")
+      })
       ```
-      
-      \end{verbatim}
       
       An explicit call to the filter and parameters used can be found in the code that accompanies this output
       documentation. Range bounds marked (rounded) are printed with 15 significant digits, the filter applies their
@@ -209,7 +211,7 @@
           for (idx in seq_along(references)) {
             values <- paste0(
               "\\texttt{\"",
-              gt::escape_latex(as.character(references[[idx]])),
+              dv.manager::odg_escape_latex(as.character(references[[idx]])),
               "\"}",
               collapse = " "
             )
