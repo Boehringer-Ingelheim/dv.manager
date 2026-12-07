@@ -41,6 +41,16 @@ local({
     expect_no_match(printed, "alert")
   })
 
+  test_that("the dynamic hash chunk handles dataset names with quotes, backslashes or backticks", {
+    dataset_list <- stats::setNames(
+      list(data.frame(x = 1), data.frame(y = 2), data.frame(z = 3)),
+      c('a" = stop("injected"), "b', "c\\d", "e`f")
+    )
+    printed <- run_dynamic_hash_chunk(build_dynamic_hash_section_for(dataset_list), dataset_list)
+    expect_no_match(printed, "Hash mismatch")
+    expect_match(printed, "e`f", fixed = TRUE)
+  })
+
   test_that("the dynamic hash chunk highlights changed datasets and those only one side has", {
     # `a` changed, `b` unchanged, `c` only in the app, `d` only in the document
     in_app_list <- list(a = data.frame(x = 1:3), b = data.frame(y = "z"), c = data.frame(w = 1))

@@ -29,7 +29,7 @@
       
       ```{r odg-dynamic_data_hash, echo = FALSE, results='asis'}
       local({
-        in_app_hash <- c(a = "4c5be99243505147", b = "e3d711106256114f")
+        in_app_hash <- structure(c("4c5be99243505147", "e3d711106256114f"), names = c("a", "b"))
         not_found <- "Dataset not found"
         for (name in union(names(odg_dataset_list), names(in_app_hash))) {
           hash <- if (name %in% names(odg_dataset_list)) {

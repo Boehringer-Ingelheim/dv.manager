@@ -123,6 +123,17 @@ local({
     expect_identical(res[["doc"]], res[["app"]])
   })
 
+  test_that("the generated code keeps subgroup names with quotes, backslashes or backticks as they are", {
+    # A bookmark can name a subgroup anything, only the UI restricts names to `[A-Za-z0-9_.]`
+    crafted <- c('x" = stop("injected"), "y', "back\\slash", "back`tick")
+    subgroups <- stats::setNames(rep(list(subgroup(range_json("AGE", 0, 30))), length(crafted)), crafted)
+
+    res <- doc_filtered_dataset_list(subgroups, doc_dataset_list = app_selected_dataset_list)
+
+    expect_identical(names(res[["app"]][["adsl"]]), c("USUBJID", "AGE", crafted))
+    expect_identical(res[["doc"]], res[["app"]])
+  })
+
   test_that("the generated code stops when the subgroups do not apply to the reloaded data as in the app", {
     # `load_fn` reloads the data in the document, here without the variable a subgroup is defined on
     reloaded_dataset_list <- app_selected_dataset_list

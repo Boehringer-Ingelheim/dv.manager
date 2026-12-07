@@ -626,6 +626,31 @@ format_odg_code <- function(text) {
   formatted
 }
 
+#' Deparse a value for the ODG document with its names escaped
+#'
+#' `deparse1()` without `"niceNames"`. Every value the app writes into the document MUST through it.
+#'
+#' @details
+#' `"niceNames"` quotes non-syntactic names without escaping them. For example, parse(text = deparse1(list(`x"` = 1)))
+#' fails because during the `deparse1` it becomes `list("x"" = 1)`.
+#'
+#' This can become a vector of attack, as well as a source of errors, for names that contains quotes or backquotes.
+#' see deparse1(list(`x" = 1+1, "y` = 1)) where arbitrary code can be executed. Without "niceNames" the only cost
+#' is that values are slightly less readable in the final code, which is something that can be challenged in the future.
+#'
+#' `backtick = TRUE` and `control = "all"` don't escape names either
+#' Escaping then manually implies taken into account nested lists which should not be complicated but currently
+#' seems not necessary.
+#'
+#' @param x Value to write.
+#' @param collapse `[character(1)]` Joins the lines of `deparse()`.
+#' @return `[character(1)]` R code that evaluates to `x`.
+#' @keywords internal
+#' @noRd
+deparse_safe_names <- function(x, collapse = " ") {
+  deparse1(x, collapse = collapse, control = c("keepNA", "keepInteger", "showAttributes"))
+}
+
 #' R code of the data source chunk, rebuilding the dataset lists of the app in the document
 #'
 #' Values from the app are written as R literals, see "Precision of the values written into the document" in
@@ -697,13 +722,13 @@ build_odg_data_code <- function(
       FILTER_INFO_VAR = ODG$VARNAME$FILTER_INFO,
       UNFILTERED_INFO_DATASET_LIST_VAR = ODG$VARNAME$UNFILTERED_INFO_DATASET_LIST,
       FILTERED_DATASET_LIST_VAR = ODG$VARNAME$FILTERED_DATASET_LIST,
-      FILTER_KEY = deparse1(filter_key_var),
-      DATASET_LIST_NAME = deparse1(dataset_list_name),
-      DATASET_LIST_FN = deparse1(load_fn, collapse = "\n"),
-      SUBJECT_FILTER_DATASET_NAME = deparse1(subject_filter_dataset_name),
-      SUBGROUPS = deparse1(subgroups),
-      INCORRECT_SUBGROUPS = deparse1(incorrect_subgroups),
-      FILTER_JSON = deparse1(filter_json)
+      FILTER_KEY = deparse_safe_names(filter_key_var),
+      DATASET_LIST_NAME = deparse_safe_names(dataset_list_name),
+      DATASET_LIST_FN = deparse_safe_names(load_fn, collapse = "\n"),
+      SUBJECT_FILTER_DATASET_NAME = deparse_safe_names(subject_filter_dataset_name),
+      SUBGROUPS = deparse_safe_names(subgroups),
+      INCORRECT_SUBGROUPS = deparse_safe_names(incorrect_subgroups),
+      FILTER_JSON = deparse_safe_names(filter_json)
     )
   )
   paste(format_odg_code(code), collapse = "\n")
@@ -754,8 +779,8 @@ These hashes are calculated while generating the output documentation and checke
     list(
       DYNAMIC_DATA_HASH = ODG$CHUNK_LABEL$DYNAMIC_DATA_HASH,
       DATASET_LIST_VAR = ODG$VARNAME$DATASET_LIST,
-      IN_APP_HASH = deparse1(in_app_hashes),
-      HASH_ALGO = deparse1(ODG$HASH_ALGO)
+      IN_APP_HASH = deparse_safe_names(in_app_hashes),
+      HASH_ALGO = deparse_safe_names(ODG$HASH_ALGO)
     )
   )
 }

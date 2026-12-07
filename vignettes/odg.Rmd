@@ -78,12 +78,23 @@ server(afmm) returns
 ## `codegen`: chunk
 
 ```{r}
+# See "Writing values into the code"
+deparse_safe_names <- function(x) {
+  deparse1(x, control = c("keepNA", "keepInteger", "showAttributes"))
+}
+
 chunk <- function(header) {
   paste0(
     header,
-    "```{r ", session$ns("listing"), "}\n",
-    "adsl <- ", afmm[["odg"]][["id"]][["FILTERED_DATASET_LIST"]], "[[\"adsl\"]]\n",
-    "adsl[adsl[[\"AGE\"]] > ", deparse1(shiny::isolate(input[["min_age"]])), ", ]\n",
+    "```{r ",
+    session$ns("listing"),
+    "}\n",
+    "adsl <- ",
+    afmm[["odg"]][["id"]][["FILTERED_DATASET_LIST"]],
+    "[[\"adsl\"]]\n",
+    "adsl[adsl[[\"AGE\"]] > ",
+    deparse_safe_names(shiny::isolate(input[["min_age"]])),
+    ", ]\n",
     "```"
   )
 }
@@ -101,7 +112,8 @@ list(
 - A `function(header)` that returns Rmd markup as a single string. The markup is inserted as is.
 - `header` is the section title, already formatted as LaTeX and ending in a blank line.
 - The function is called when the document is generated, so it writes the current state of the module: read inputs
-  and reactives with `shiny::isolate()` and write them into the code as R literals.
+  and reactives with `shiny::isolate()` and write them into the code as R literals, as described in "Writing values
+  into the code".
 - The data is in variables the document defines before the module chunks. Refer to them by the names in
   `afmm[["odg"]][["id"]]`:
   - `DATASET_LIST`: the dataset list `load_fn` returns, with the subgroups of the app.
@@ -114,6 +126,35 @@ list(
 - `dv.manager::utils_latex_tables` holds the helpers dv.manager uses to print data.frames and `gt` tables as LaTeX
   tables.
 
+## Writing values into the code
+
+The document's code runs on the server when the document is rendered. Write every value from the app into it with
+`deparse1()` without the `"niceNames"` option, never with plain `deparse()`, `deparse1()` or `dput()`:
+
+```{r}
+deparse_safe_names <- function(x) {
+  deparse1(x, control = c("keepNA", "keepInteger", "showAttributes"))
+}
+```
+
+- **Why:** with their default options, R writes a name that is not syntactic between quotes (or backticks) without
+  escaping it. A name holding `"`, `\` or a backtick breaks the code, or injects code into it:
+
+```{r}
+x <- list(1)
+names(x) <- 'x" = 1+1, "y'
+deparse1(x)
+#> list("x" = 1+1, "y" = 1)
+deparse_safe_names(x)
+#> "structure(list(1), names = \"x\\\" = 1+1, \\\"y\")"
+```
+
+- **Any input can carry such names.** A browser can send any value with `Shiny.setInputValue()`, and a JSON object
+  arrives as a named list. Bookmarks can be crafted too. So this applies to every value, not only those meant to have
+  names.
+- Without `"niceNames"`, names are written as an escaped string vector, `structure(..., names = c(...))`, which parses
+  back to the same value at any depth. Values without names are written the same as with `deparse1()`.
+
 ## Precision of the values written into the document
 
 The document is rebuilt from code, so every value taken from the app is written into the Rmd as text. The PDF is
@@ -123,14 +164,18 @@ always self-consistent: the code in the Rmd produces exactly the PDF.
 the `load_fn`.
 - **Filter and subgroups:** written as the JSON text the app received, and parsed by the same function in the app and
   in the document. Range bounds are exact, so the document keeps the same rows as the app.
-- **Values a module writes into its code** with `deparse()`/`deparse1()`:
+- **Values a module writes into its code** with `deparse_safe_names()`, as with `deparse()`/`deparse1()`:
   numbers keep 15 significant digits. A number that needs more is rounded, e.g. `400 / 3` (`133.33333333333334`) is
-  written as `133.333333333333`. When such a value is compared with the data, e.g. a threshold equal to a data value,
-  the document can keep different rows than the app. Write the number with 17 significant digits to keep it exact:
+  written as `133.333333333333`. Mind specific cases or warnings implying numbers that may require a higher precision
+  than 15 digits.
 
 ```{r}
 # The document reads `as.numeric("133.33333333333334")`, the same double as in the app
-paste0("threshold <- as.numeric(", deparse1(sprintf("%.17g", input[["threshold"]])), ")")
+paste0(
+  "threshold <- as.numeric(",
+  deparse_safe_names(sprintf("%.17g", input[["threshold"]])),
+  ")"
+)
 ```
 
 ## Chunk labels
