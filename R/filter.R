@@ -991,7 +991,7 @@ filter_info_from_json <- function(dataset_list, json_filter, filter_key_var) {
 #' Check compatibility of a filter state with current `dataset_list`
 #'
 #' @param json_filter JSON filter state
-#' @param dataset_list dataset_list
+#' @param dataset_list `[list]` Dataset list with a `dataset_list_name` attribute
 #' @param filter_key_var key var for filtering
 #' @return A character vector with the problems found, empty if the state is correct.
 #' @details dataset_list name inside the filter is irrelevant
@@ -1039,7 +1039,7 @@ check_filter_state <- function(json_filter, dataset_list, filter_key_var) {
   get_filter_info_sep(dataset_list, r_filter, filter_key_var)[["error_list"]]$get_messages()
 }
 
-#' Check saved stastes
+#' Check saved states
 #'
 #' @param saved_states list with the label of the filters as names and the JSON as value
 #' @inheritParams check_filter_state
