@@ -92,13 +92,148 @@ FC <- poc(
 )
 
 
+#' Kind of filter the filter offers for a column
+#'
+#' @param x `[vector]` Column.
+#' @return `[character(1)]` One of `FC$KIND`.
+#' @details Logical columns are categorical. A classed numeric for which `is.numeric()` is `FALSE` (`difftime`) and
+#'   `POSIXlt` are unknown.
+#' @keywords internal
+#' @noRd
+get_filter_kind <- function(x) {
+  if (is.character(x) || is.factor(x) || is.logical(x)) {
+    FC$KIND$CATEGORICAL
+  } else if (is.numeric(x)) {
+    FC$KIND$NUMERICAL
+  } else if (inherits(x, "POSIXct") || inherits(x, "Date")) {
+    FC$KIND$DATE
+  } else {
+    FC$KIND$UNKNOWN
+  }
+}
+
+#' Assert that a filtered column is of the kind its filter operation needs
+#'
+#' @param x `[vector]` Column.
+#' @param kind `[character(1)]` One of `FC$KIND`.
+#' @param dataset_name,variable `[character(1)]` Dataset and column, for the message.
+#' @keywords internal
+#' @noRd
+assert_filter_kind <- function(x, kind, dataset_name, variable) {
+  assert(
+    get_filter_kind(x) == kind,
+    sprintf(
+      "data[['%s']] col `%s` is not a %s column, it is of class `%s`",
+      dataset_name,
+      variable,
+      kind,
+      class(x)[[1]]
+    )
+  )
+}
+
+get_single_filter_data_operations <- local({
+  operations <- list()
+
+  FDF <- FC$FDF
+  K <- FC$KIND
+  operations[[K$CATEGORICAL]] <- function(var, var_name) {
+    # Logical is treated as a factor in the client
+    if (is.logical(var)) {
+      var <- factor(var)
+    }
+
+    l <- vector(mode = "list", length = 7)
+    l[[FDF$NAME]] <- var_name
+    l[[FDF$LABEL]] <- attr(var, "label") %||% l[[FDF$NAME]] # FIXME: This is done to maintain the same behavior as jsonlite. Should be reviewed with the js code that uses labels
+    l[[FDF$CLASS]] <- class(var)[[1]]
+    l[[FDF$KIND]] <- K$CATEGORICAL
+
+    if (is.character(var)) {
+      var <- factor(var)
+    }
+    C <- count_factor_C(var)
+    l[[FDF$NA_COUNT]] <- C[[1]]
+
+    if (length(C) > 1) {
+      C <- C[2:length(C)]
+      names(C) <- levels(var)
+      C <- sort(C, decreasing = TRUE)
+      l[[FDF$COUNT]] <- unname(C)
+      l[[FDF$VALUE]] <- names(C)
+    } else {
+      l[[FDF$COUNT]] <- integer(0)
+      l[[FDF$VALUE]] <- character(0)
+    }
+    return(l)
+  }
+
+  operations[[K$NUMERICAL]] <- function(var, var_name) {
+    l <- vector(mode = "list", length = 8)
+    l[[FDF$NAME]] <- var_name
+    l[[FDF$LABEL]] <- attr(var, "label") %||% l[[FDF$NAME]] # FIXME: This is done to maintain the same behavior as jsonlite. Should be reviewed with the js code that uses labels
+    l[[FDF$CLASS]] <- class(var)[[1]]
+
+    var <- as.numeric(var)
+    max_min_na <- max_min_count_na_C(var)
+    l[[FDF$KIND]] <- K$NUMERICAL
+    l[[FDF$NA_COUNT]] <- max_min_na[[3]]
+
+    l[[FDF$MIN]] <- max_min_na[[2]]
+    l[[FDF$MAX]] <- max_min_na[[1]]
+
+    if (length(var) > 0 && has_finite_C(var) && l[[FDF$NA_COUNT]] != length(var)) {
+      hist_info <- graphics::hist(var, plot = FALSE)
+    } else {
+      hist_info <- list(density = numeric(0))
+    }
+
+    l[[FDF$DENSITY]] <- hist_info[["density"]]
+    return(l)
+  }
+
+  operations[[K$DATE]] <- function(var, var_name) {
+    l <- vector(mode = "list", length = 7)
+    l[[FDF$NAME]] <- var_name
+    l[[FDF$LABEL]] <- attr(var, "label") %||% l[[FDF$NAME]] # FIXME: This is done to maintain the same behavior as jsonlite. Should be reviewed with the js code that uses labels
+    l[[FDF$CLASS]] <- class(var)[[1]]
+
+    if (inherits(var, "POSIXct")) {
+      var <- as.Date(var)
+    }
+
+    var <- as.numeric(var)
+    inf_date <- Inf
+    minus_inf_date <- -Inf
+
+    l[[FDF$KIND]] <- K$DATE
+    l[[FDF$NA_COUNT]] <- sum(is.na(var))
+    na_clean_var <- var[!is.na(var)]
+
+    l[[FDF$MIN]] <- min(inf_date, na_clean_var, na.rm = TRUE)
+    l[[FDF$MAX]] <- max(minus_inf_date, na_clean_var, na.rm = TRUE)
+    return(l)
+  }
+  operations[[K$UNKNOWN]] <- function(var, var_name) {
+    l <- vector(mode = "list", length = 5)
+    l[[FDF$NAME]] <- var_name
+    l[[FDF$LABEL]] <- attr(var, "label") %||% l[[FDF$NAME]] # FIXME: This is done to maintain the same behavior as jsonlite. Should be reviewed with the js code that uses labels
+    l[[FDF$CLASS]] <- class(var)[[1]]
+
+    l[[FDF$KIND]] <- K$UNKNOWN
+    l[[FDF$NA_COUNT]] <- NA_integer_
+    return(l)
+  }
+
+  operations
+})
+
 get_single_filter_data <- function(dataset) {
   nm_var <- names(dataset)
   n_var <- length(nm_var)
   res <- vector(mode = "list", length = n_var)
 
   FDF <- FC$FDF
-  K <- FC$KIND
 
   used_precomputed <- character(length(n_var))
   n_used_precomputed <- 0
@@ -123,84 +258,9 @@ get_single_filter_data <- function(dataset) {
       not_used_precomputed[[n_not_used_precomputed]] <- nm_var[[idx]]
 
       var <- dataset[[idx]]
-      # Logical is treated as a factor in the client
-      if (is.logical(var)) {
-        var <- factor(var)
-      }
+      kind <- get_filter_kind(var)
 
-      if (is.character(var) || is.factor(var)) {
-        l <- vector(mode = "list", length = 7)
-        l[[FDF$NAME]] <- nm_var[[idx]]
-        l[[FDF$LABEL]] <- attr(var, "label") %||% l[[FDF$NAME]] # FIXME: This is done to maintain the same behavior as jsonlite. Should be reviewed with the js code that uses labels
-        l[[FDF$CLASS]] <- class(var)[[1]]
-        l[[FDF$KIND]] <- K$CATEGORICAL
-
-        if (is.character(var)) {
-          var <- factor(var)
-        }
-        C <- count_factor_C(var)
-        l[[FDF$NA_COUNT]] <- C[[1]]
-
-        if (length(C) > 1) {
-          C <- C[2:length(C)]
-          names(C) <- levels(var)
-          C <- sort(C, decreasing = TRUE)
-          l[[FDF$COUNT]] <- unname(C)
-          l[[FDF$VALUE]] <- names(C)
-        } else {
-          l[[FDF$COUNT]] <- integer(0)
-          l[[FDF$VALUE]] <- character(0)
-        }
-      } else if (is.numeric(var)) {
-        l <- vector(mode = "list", length = 8)
-        l[[FDF$NAME]] <- nm_var[[idx]]
-        l[[FDF$LABEL]] <- attr(var, "label") %||% l[[FDF$NAME]] # FIXME: This is done to maintain the same behavior as jsonlite. Should be reviewed with the js code that uses labels
-        l[[FDF$CLASS]] <- class(var)[[1]]
-
-        var <- as.numeric(var)
-        max_min_na <- max_min_count_na_C(var)
-        l[[FDF$KIND]] <- K$NUMERICAL
-        l[[FDF$NA_COUNT]] <- max_min_na[[3]]
-
-        l[[FDF$MIN]] <- max_min_na[[2]]
-        l[[FDF$MAX]] <- max_min_na[[1]]
-
-        if (length(var) > 0 && has_finite_C(var) && l[[FDF$NA_COUNT]] != length(var)) {
-          hist_info <- graphics::hist(var, plot = FALSE)
-        } else {
-          hist_info <- list(density = numeric(0))
-        }
-
-        l[[FDF$DENSITY]] <- hist_info[["density"]]
-      } else if (inherits(var, "POSIXct") || inherits(var, "Date")) {
-        l <- vector(mode = "list", length = 7)
-        l[[FDF$NAME]] <- nm_var[[idx]]
-        l[[FDF$LABEL]] <- attr(var, "label") %||% l[[FDF$NAME]] # FIXME: This is done to maintain the same behavior as jsonlite. Should be reviewed with the js code that uses labels
-        l[[FDF$CLASS]] <- class(var)[[1]]
-
-        if (inherits(var, "POSIXct")) {
-          var <- as.Date(var)
-        }
-
-        var <- as.numeric(var)
-        inf_date <- Inf
-        minus_inf_date <- -Inf
-
-        l[[FDF$KIND]] <- K$DATE
-        l[[FDF$NA_COUNT]] <- sum(is.na(var))
-        na_clean_var <- var[!is.na(var)]
-
-        l[[FDF$MIN]] <- min(inf_date, na_clean_var, na.rm = TRUE)
-        l[[FDF$MAX]] <- max(minus_inf_date, na_clean_var, na.rm = TRUE)
-      } else {
-        l <- vector(mode = "list", length = 5)
-        l[[FDF$NAME]] <- nm_var[[idx]]
-        l[[FDF$LABEL]] <- attr(var, "label") %||% l[[FDF$NAME]] # FIXME: This is done to maintain the same behavior as jsonlite. Should be reviewed with the js code that uses labels
-        l[[FDF$CLASS]] <- class(var)[[1]]
-
-        l[[FDF$KIND]] <- K$UNKNOWN
-        l[[FDF$NA_COUNT]] <- NA_integer_
-      }
+      l <- get_single_filter_data_operations[[kind]](var, nm_var[[idx]])
     }
 
     res[[idx]] <- l
@@ -499,14 +559,15 @@ dataset_filter_operations <- local({
       variable %in% names(dataset_list[[filter_dataset]]),
       sprintf("data[['%s']] does not contain col `%s`", filter_dataset, if (is.null(variable)) "NULL" else variable)
     )
+
     variable_values <- dataset_list[[filter_dataset]][[variable]]
+    assert_filter_kind(variable_values, FC$KIND$CATEGORICAL, filter_dataset, variable)
+    # Only factors carry levels
+    is_factor <- is.factor(variable_values)
 
     # Logical are treated as factors
     if (is.logical(variable_values)) {
       variable_values <- factor(variable_values)
-      is_factor <- FALSE
-    } else {
-      is_factor <- TRUE
     }
 
     variable <- filter_element[[FC$FE$F$VARIABLE]]
@@ -514,7 +575,15 @@ dataset_filter_operations <- local({
     values <- filter_element[[FC$FE$F$VALUES]]
     mask <- (variable_values %in% values) | (is.na(variable_values) & include_NA)
     if (is_factor) {
-      lvls <- list(values)
+      # Drop the values in the filter that are not levels of the factor
+      # If a filter state has a value a level of the column, it will be considered a level (it breaks conditions later
+      # for example match_set_order)
+      # This does not make sense as it can never be a level in the data
+      # How they can get here, e.g, we create or save a bookmark for a column that has lvl_A, lvl_B and lvl_C
+      # We create a filter that keeps A and B. We bookmark it, save it, etc. and switch to another dataset list that has
+      # no level B (no level B, but it could be that it has no entry with level B but B is in the levels in that case
+      # it is correct), if not intersected it will be stored as a lvl in lvls, and we will try to assign it later.
+      lvls <- list(intersect(levels(variable_values), values))
       names(lvls) <- variable
     } else {
       lvls <- list()
@@ -532,10 +601,10 @@ dataset_filter_operations <- local({
       sprintf("data[['%s']] does not contain col `%s`", filter_dataset, if (is.null(variable)) "NULL" else variable)
     )
     variable_values <- dataset_list[[filter_dataset]][[variable]]
+    assert_filter_kind(variable_values, FC$KIND$NUMERICAL, filter_dataset, variable)
 
     max <- filter_element[[FC$FE$F$MAX]]
     min <- filter_element[[FC$FE$F$MIN]]
-    assert(is.numeric(variable_values), "Field values must be numerical")
     assert(is.numeric(min) && is.numeric(max), "Max and min must be numerical")
     assert(min <= max, "min <= max")
     mask <- (((variable_values <= max) & (variable_values >= min)) & !is.na(variable_values)) |
@@ -554,15 +623,14 @@ dataset_filter_operations <- local({
       sprintf("data[['%s']] does not contain col `%s`", filter_dataset, if (is.null(variable)) "NULL" else variable)
     )
     variable_values <- dataset_list[[filter_dataset]][[variable]]
+    assert_filter_kind(variable_values, FC$KIND$DATE, filter_dataset, variable)
 
     if (inherits(variable_values, "POSIXct")) {
       max <- as.POSIXct(filter_element[["max"]], "%Y-%m-%d")
       min <- as.POSIXct(filter_element[["min"]], "%Y-%m-%d")
-    } else if (inherits(variable_values, "Date")) {
+    } else {
       max <- as.Date(filter_element[["max"]], "%Y-%m-%d")
       min <- as.Date(filter_element[["min"]], "%Y-%m-%d")
-    } else {
-      stop("Field values must be POSIX.ct or Date")
     }
     assert(min <= max, "min <= max")
     mask <- (((variable_values <= max) & (variable_values >= min)) & !is.na(variable_values)) |

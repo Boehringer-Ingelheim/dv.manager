@@ -99,6 +99,30 @@ local({
   )
 
   test_that(
+    "process_dataset_filter_element - select_subset leaves out of the levels list the values the field does not have" |>
+      vdoc[["add_spec"]](c(
+        specs$FILTERING$FILTER_ACTIVE_DATASET_LIST,
+        specs$FILTERING$FILTER_SUPPORTED_TYPES,
+        specs$FILTERING$FILTER_INCLUDE_EXCLUDE_NA,
+        specs$FILTERING$FILTER_LEVEL_DROP
+      )),
+    {
+      e <- list(
+        kind = "filter",
+        operation = "select_subset",
+        values = c("NOT_IN_DATA", "c", "b"),
+        include_NA = FALSE,
+        variable = "subset_var",
+        dataset = "d1"
+      )
+      expected <- c(FALSE, TRUE, TRUE, FALSE, FALSE, FALSE)
+      processed_element <- process_dataset_filter_element(dataset_list = dataset_list, filter_element = e)
+      expect_identical(processed_element[["mask"]], expected)
+      expect_identical(processed_element[["lvls"]], list(subset_var = c("b", "c")))
+    }
+  )
+
+  test_that(
     "process_dataset_filter_element - select_subset empty vector assigned to the lvls of a variable is unambiguous" |>
       vdoc[["add_spec"]](c(
         specs$FILTERING$FILTER_ACTIVE_DATASET_LIST,
@@ -453,7 +477,7 @@ local({
 
       expect_error(
         process_dataset_filter_element(dataset_list = dataset_list, filter_element = e),
-        regexp = "Field values must be numerical",
+        regexp = "data[['d1']] col `subset_var` is not a numerical column, it is of class `factor`",
         fixed = TRUE
       )
     }
@@ -480,7 +504,40 @@ local({
 
       expect_error(
         process_dataset_filter_element(dataset_list = dataset_list, filter_element = e),
-        regexp = "Field values must be POSIX.ct or Date",
+        regexp = "data[['d1']] col `subset_var` is not a date column, it is of class `factor`",
+        fixed = TRUE
+      )
+    }
+  )
+
+  test_that(
+    "process_dataset_filter_element - select_subset filter fail when the field is not categorical" |>
+      vdoc[["add_spec"]](c(
+        specs$FILTERING$FILTER_ACTIVE_DATASET_LIST,
+        specs$FILTERING$FILTER_SUPPORTED_TYPES,
+        specs$FILTERING$FILTER_INCLUDE_EXCLUDE_NA,
+        specs$FILTERING$FILTER_LEVEL_DROP
+      )),
+    {
+      e <- list(
+        kind = "filter",
+        operation = "select_subset",
+        values = c("1"),
+        include_NA = FALSE,
+        variable = "range_var",
+        dataset = "d1"
+      )
+
+      expect_error(
+        process_dataset_filter_element(dataset_list = dataset_list, filter_element = e),
+        regexp = "data[['d1']] col `range_var` is not a categorical column, it is of class `integer`",
+        fixed = TRUE
+      )
+
+      e[["variable"]] <- "date_var"
+      expect_error(
+        process_dataset_filter_element(dataset_list = dataset_list, filter_element = e),
+        regexp = "data[['d1']] col `date_var` is not a categorical column, it is of class `Date`",
         fixed = TRUE
       )
     }
@@ -1761,9 +1818,10 @@ local({
         specs$FILTERING$FILTER_GLOBAL_KEY
       )),
     {
+      # Factors, as `prepare_dataset_list()` makes them: only factors carry levels
       dataset_list <- list(
-        d1 = data.frame(var1 = c("a", "b"), sbj = c("SBJ1", "SBJ2")),
-        d2 = data.frame(var1 = "a", sbj = "SBJ3")
+        d1 = data.frame(var1 = factor(c("a", "b")), sbj = c("SBJ1", "SBJ2")),
+        d2 = data.frame(var1 = factor("a"), sbj = "SBJ3")
       )
 
       e <- list(
@@ -2165,6 +2223,33 @@ local({
   )
 
   test_that(
+    "get_single_filter_data show name, label and class for columns of unknown kind" |>
+      vdoc[["add_spec"]](c(
+        specs$FILTERING$FILTER_ACTIVE_DATASET_LIST,
+        specs$FILTERING$FILTER_SUPPORTED_TYPES
+      )),
+    {
+      # Time columns read by haven (`hms`) are `difftime`
+      d <- data.frame(
+        var = as.difftime(c(1, 2, NA), units = "hours")
+      )
+      attr(d[["var"]], "label") <- "var_label"
+      r <- get_single_filter_data(d)
+      expect_length(r, 1)
+      expect_identical(
+        r[[1]],
+        list(
+          "var",
+          "var_label",
+          "difftime",
+          "unknown",
+          NA_integer_
+        )
+      )
+    }
+  )
+
+  test_that(
     "get_single_filter_data returns one entry per column" |>
       vdoc[["add_spec"]](c(
         specs$FILTERING$FILTER_ACTIVE_DATASET_LIST,
@@ -2178,6 +2263,24 @@ local({
       )
       r <- get_single_filter_data(d)
       expect_length(r, 2)
+    }
+  )
+
+  test_that(
+    "get_filter_kind classifies columns as the filter offers them" |>
+      vdoc[["add_spec"]](specs$FILTERING$FILTER_SUPPORTED_TYPES),
+    {
+      K <- FC$KIND
+      expect_identical(get_filter_kind(factor("a")), K$CATEGORICAL)
+      expect_identical(get_filter_kind("a"), K$CATEGORICAL)
+      expect_identical(get_filter_kind(TRUE), K$CATEGORICAL)
+      expect_identical(get_filter_kind(1L), K$NUMERICAL)
+      expect_identical(get_filter_kind(1.5), K$NUMERICAL)
+      expect_identical(get_filter_kind(as.Date("2024-01-01")), K$DATE)
+      expect_identical(get_filter_kind(as.POSIXct("2024-01-01", tz = "UTC")), K$DATE)
+      expect_identical(get_filter_kind(as.POSIXlt("2024-01-01", tz = "UTC")), K$UNKNOWN)
+      expect_identical(get_filter_kind(as.difftime(1, units = "days")), K$UNKNOWN)
+      expect_identical(get_filter_kind(list(1)), K$UNKNOWN)
     }
   )
 
@@ -3087,6 +3190,72 @@ local({
       expect_identical(
         levels(export[["ds2"]][["sbj_var"]]),
         c("SBJ-1", "SBJ-2", "SBJ-3", "SBJ-4", "SBJ-5", "SBJ-6")
+      )
+    }
+  )
+})
+
+# A filter state written for other data (dv-manager#122): in `dl` no subject has `SEX` `F`, in `dl_num` `SEX` is numeric
+local({
+  adsl <- data.frame(USUBJID = paste0("S", 1:4), SEX = factor(rep("M", 4)), AGE = 1:4)
+  dl <- structure(list(adsl = adsl), dataset_list_name = "dl")
+  adsl[["SEX"]] <- 1:4
+  dl_num <- structure(list(adsl = adsl), dataset_list_name = "dl_num")
+
+  subset_sex_f <- paste0(
+    '{"kind":"filter","dataset":"adsl","operation":"select_subset","variable":"SEX",',
+    '"values":["F"],"include_NA":false}'
+  )
+  range_age <- paste0(
+    '{"kind":"filter","dataset":"adsl","operation":"select_range","variable":"AGE",',
+    '"min":1,"max":2,"include_NA":false}'
+  )
+  json_state <- function(child, dataset_list_name) {
+    sprintf(
+      '{"filters":{"datasets_filter":{"children":[]},"subject_filter":{"children":[%s]}},"dataset_list_name":"%s"}',
+      child,
+      dataset_list_name
+    )
+  }
+  union_state <- json_state(
+    sprintf('{"kind":"set_operation","operation":"union","children":[%s,%s]}', subset_sex_f, range_age),
+    "dl"
+  )
+
+  test_that(
+    "a filter on a level the data does not have selects none of its rows, and the filtered data keeps its levels" |>
+      vdoc[["add_spec"]](c(
+        specs$FILTERING$FILTER_ACTIVE_DATASET_LIST,
+        specs$FILTERING$FILTER_LEVEL_DROP
+      )),
+    {
+      filter_info <- filter_info_from_json(dl, union_state, "USUBJID")
+      expect_false(filter_info[["error_list"]]$any())
+
+      fd <- get_filtered_dataset_list(dl, filter_info[["result"]][["filter_info"]])
+      expect_identical(fd[["adsl"]][["USUBJID"]], c("S1", "S2"))
+      expect_identical(levels(fd[["adsl"]][["SEX"]]), "M")
+    }
+  )
+
+  test_that(
+    "check_filter_state accepts a filter on a level the data does not have" |>
+      vdoc[["add_spec"]](specs$FILTERING$FILTER_INITIAL_STATE),
+    {
+      expect_identical(check_filter_state(union_state, dl, "USUBJID"), character(0))
+    }
+  )
+
+  test_that(
+    "check_filter_state rejects a filter by values on a column that is not categorical in this dataset list" |>
+      vdoc[["add_spec"]](specs$FILTERING$FILTER_INITIAL_STATE),
+    {
+      problems <- check_filter_state(json_state(subset_sex_f, "dl"), dl_num, "USUBJID")
+      expect_length(problems, 1)
+      expect_match(
+        problems,
+        "data[['adsl']] col `SEX` is not a categorical column, it is of class `integer`",
+        fixed = TRUE
       )
     }
   )
