@@ -2608,6 +2608,8 @@ const init = function (root_id, subject_dataset_name, filter_state_json_input_id
   // `init_filter_data_and_state` has set the restored mode and saved states
   root_el.addEventListener(FC.EVENT.RECEIVED_STATE, function(){
     select.value = get_filter_property(root_el, FC.PROPERTY.FILTER_MODE);
+    // Setting `select.value` fires no `change` send the mode back so the next bookmark will keep it
+    Shiny.setInputValue(filter_mode_input_id, select.value, { priority: 'event' });
     let saved_states = get_filter_property(root_el, FC.PROPERTY.SAVED_STATES);
     render_saved_states(saved_states);
     send_saved_states(saved_states);

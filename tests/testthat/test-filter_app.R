@@ -850,6 +850,37 @@ local({
     }
   )
 
+  test_that(
+    "the filter mode is kept by the bookmarks of a session restored from a bookmark" |>
+      vdoc[["add_spec"]](c(specs$FILTERING$FILTER_BOOKMARKABLE, specs$BOOKMARKING$BOOKMARK_FILTERS)),
+    {
+      mode_select <- sprintf("#%s dv-filter-top-control-container > select", ID$FILTER)
+      get_mode <- function(app) app$get_js(sprintf("document.querySelector('%s').value", mode_select))
+      # Picking another dataset list opens it in a session restored from a bookmark
+      switch_dataset_list <- function(app, dataset_list_name) {
+        app$set_inputs(!!ID$DATASET_LIST_SELECTOR := dataset_list_name)
+        app$wait_for_idle()
+        ..open_bookmark_dialog(app)
+      }
+
+      app <- shinytest2::AppDriver$new(root_app$get_url())
+      on.exit(app$stop(), add = TRUE, after = FALSE)
+      app$run_js(sprintf(
+        "const el = document.querySelector('%s'); el.value = 'Advanced'; el.dispatchEvent(new Event('change'));",
+        mode_select
+      ))
+      app$wait_for_idle()
+
+      app_2 <- switch_dataset_list(app, "dataset_list_2")
+      on.exit(app_2$stop(), add = TRUE, after = FALSE)
+      expect_identical(get_mode(app_2), "Advanced")
+
+      # The bookmark of the restored session, it must also keep the mode
+      app_1 <- switch_dataset_list(app_2, "dataset_list_1")
+      on.exit(app_1$stop(), add = TRUE, after = FALSE)
+      expect_identical(get_mode(app_1), "Advanced")
+    }
+  )
   # dataset_list switching. What to test? More undefined cases than anything else...
   # Missing variables,
 
