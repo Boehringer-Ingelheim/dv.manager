@@ -122,7 +122,8 @@ local({
       shiny::testServer(mod_subgroup_server, args = args, session = session, {})
       expect_length(notifications, 1)
       expect_match(notifications, "[sg-filter] The bookmarked filter was not loaded.", fixed = TRUE)
-      expect_match(notifications, "[sg-filter] The saved filter `old` was removed.", fixed = TRUE)
+      # Saved filters that do not apply are kept, the filter shows them disabled
+      expect_no_match(notifications, "`old`", fixed = TRUE)
     }
   )
 

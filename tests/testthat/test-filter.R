@@ -2348,6 +2348,41 @@ local({
   )
 })
 
+local({
+  test_that(
+    "check_saved_filter_states keeps every saved filter and gives the problems of those that do not apply" |>
+      vdoc[["add_spec"]](c(specs$FILTERING$FILTER_SAVE_RESTORE, specs$FILTERING$FILTER_BOOKMARKABLE)),
+    {
+      dataset_list <- structure(
+        list(adsl = data.frame(USUBJID = paste0("S", 1:4), AGE = c(20, 30, 40, 50))),
+        dataset_list_name = "B"
+      )
+      range_json <- function(variable) {
+        sprintf(
+          paste0(
+            '{"filters": {"datasets_filter": {"children": []}, "subject_filter": {"children": [',
+            '{"kind": "filter", "dataset": "adsl", "operation": "select_range", "variable": "%s", ',
+            '"min": 0, "max": 30, "include_NA": false}]}}, "dataset_list_name": "A"}'
+          ),
+          variable
+        )
+      }
+
+      saved_states <- list(only_a = range_json("SEX"), both = range_json("AGE"), broken = "{")
+      res <- check_saved_filter_states(saved_states, dataset_list, "USUBJID")
+      expect_identical(res[["saved_states"]], saved_states)
+      expect_identical(names(res[["problems"]]), c("only_a", "broken"))
+      expect_match(res[["problems"]][["only_a"]], "SEX")
+      expect_identical(res[["problems"]][["broken"]], "It is not valid JSON.")
+
+      # A named list, so the filter receives a JSON object
+      none <- check_saved_filter_states(NULL, dataset_list, "USUBJID")
+      expect_identical(none[["problems"]], stats::setNames(list(), character(0)))
+      expect_identical(none[["saved_states"]], stats::setNames(list(), character(0)))
+    }
+  )
+})
+
 
 # E2E testing
 

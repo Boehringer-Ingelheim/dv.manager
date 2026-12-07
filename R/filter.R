@@ -1043,7 +1043,8 @@ check_filter_state <- function(json_filter, dataset_list, filter_key_var) {
 #'
 #' @param saved_states list with the label of the filters as names and the JSON as value
 #' @inheritParams check_filter_state
-#' @return `[list]` `saved_states`: saved states kept and `problems`: `[character]` reasons for removal
+#' @return `[list]` `saved_states`: all of them, `[list]` named by their saved name, and `problems`: the problems of
+#'   those that have any, `[list]` of `[character(1)]` named by their saved name.
 #' @keywords internal
 #' @noRd
 check_saved_filter_states <- function(saved_states, dataset_list, filter_key_var) {
@@ -1054,21 +1055,15 @@ check_saved_filter_states <- function(saved_states, dataset_list, filter_key_var
     "Saved filter states must be filter state JSON strings named by their saved name"
   )
 
-  problems <- character(0)
-  keep <- logical(length(saved_states))
-  for (idx in seq_along(saved_states)) {
-    state_problems <- check_filter_state(saved_states[[idx]], dataset_list, filter_key_var)
-    keep[[idx]] <- length(state_problems) == 0
-    if (!keep[[idx]]) {
-      name <- names(saved_states)[[idx]]
-      problems <- c(
-        problems,
-        sprintf("The saved filter `%s` was removed. %s", name, paste(state_problems, collapse = " "))
-      )
+  problems <- stats::setNames(list(), character(0))
+  for (name in names(saved_states)) {
+    state_problems <- check_filter_state(saved_states[[name]], dataset_list, filter_key_var)
+    if (length(state_problems) > 0) {
+      problems[[name]] <- paste(state_problems, collapse = " ")
     }
   }
 
-  list(saved_states = saved_states[keep], problems = problems)
+  list(saved_states = saved_states, problems = problems)
 }
 
 #' Filter server
@@ -1152,7 +1147,13 @@ new_filter_server <- function(
         filter_key_var
       )
       saved_states_bookmark <- checked_saved_states[["saved_states"]]
-      problems <- c(problems, checked_saved_states[["problems"]])
+      saved_state_problems <- checked_saved_states[["problems"]]
+      if (length(saved_state_problems) > 0) {
+        log_inform(paste0(
+          sprintf("[%s] Saved filters with problems: ", ns_id),
+          paste(sprintf("`%s`", names(saved_state_problems)), collapse = ", ")
+        ))
+      }
 
       if (length(problems) > 0) {
         problems <- sprintf("[%s] %s", ns_id, problems)
@@ -1176,6 +1177,7 @@ new_filter_server <- function(
         skip_dataset_filters = skip_dataset_filters,
         state = initial_filter,
         saved_states = saved_states_bookmark,
+        saved_state_problems = saved_state_problems,
         filter_mode = filter_mode
       )
 

@@ -2291,6 +2291,11 @@ let make_empty_filter = function (dataset_list_name) {
   });
 }
 
+// A saved state is `{name, state}`, or `{name, json, problems}` if it has problems with the loaded dataset list
+let saved_state_has_problems = function (saved_state) {
+  return saved_state.problems !== undefined;
+}
+
 let get_root_el = function(el) {
   __assert(()=>is_html_element(el))
   let root_el;
@@ -2517,13 +2522,23 @@ const init = function (root_id, subject_dataset_name, filter_state_json_input_id
 
       // the "main action" button
       let button = document.createElement(FC.TAG.SAVED_STATE_BUTTON);
-      button.className = "btn btn-primary";      
+      button.className = "btn btn-primary";
       button.setAttribute(
         FC.ATTRIBUTE.SAVED_FILTER_STATE_NAME,
         saved_states[i].name
       );
       button.style.whiteSpace = "normal";
       button.style.minWidth = "0";
+      // It cannot be loaded, the click handler ignores it. Inline styles, as `.btn:hover` would win over a stylesheet
+      if (saved_state_has_problems(saved_states[i])) {
+        button.setAttribute("aria-disabled", "true");
+        button.title = "It does not apply to this dataset list. " + saved_states[i].problems;
+        button.style.backgroundColor = "#6c757d";
+        button.style.borderColor = "#6c757d";
+        button.style.color = "#fff";
+        button.style.opacity = "0.65";
+        button.style.cursor = "not-allowed";
+      }
 
       let button_span = document.createElement("span");
       button_span.textContent = saved_states[i].name;
@@ -2550,7 +2565,10 @@ const init = function (root_id, subject_dataset_name, filter_state_json_input_id
 
   // {name1: "<filter state 1 JSON>", ...}: the server checks each state, and bookmarks it, as the filter wrote it
   let send_saved_states = function(saved_states) {
-    let named_json_states = Object.fromEntries(saved_states.map(obj => [obj.name, JSON.stringify(obj.state)]));
+    let named_json_states = Object.fromEntries(saved_states.map(obj => [
+      obj.name,
+      saved_state_has_problems(obj) ? obj.json : JSON.stringify(obj.state)
+    ]));
     __logger(`Sending saved states: ${JSON.stringify(named_json_states)} to ${saved_filter_state_json_msg_input_id}`);
     Shiny.setInputValue(saved_filter_state_json_msg_input_id, named_json_states, { priority: 'event' });
   };
@@ -2589,8 +2607,10 @@ const init = function (root_id, subject_dataset_name, filter_state_json_input_id
       if(!new_state) {
         throw new Error(`Could not find saved state ${state_name}`);
       }
-      set_filter_property(root_el, FC.PROPERTY.STATE, new_state.state);
-      root_el.dispatchEvent(new Event(FC.EVENT.REQUESTED_REDRAW, { bubbles: true })); // Trigger filter redraw after cleaning filters
+      if (!saved_state_has_problems(new_state)) {
+        set_filter_property(root_el, FC.PROPERTY.STATE, new_state.state);
+        root_el.dispatchEvent(new Event(FC.EVENT.REQUESTED_REDRAW, { bubbles: true })); // Trigger filter redraw after cleaning filters
+      }
     };
 
     let remove_saved_button = event.target.closest(FC.TAG.REMOVED_SAVED_STATE_BUTTON);
@@ -2671,8 +2691,14 @@ let baked_init_filter_data_and_state_handler = function(msg) {
     __logger(msg.state);
     __logger(`Initial saved states:`);
     __logger(msg.saved_states);
-    // Named as `send_saved_states()` sends them
-    let saved_filter_states = Object.entries(msg.saved_states).map(([name, state]) => ({name: name, state: JSON.parse(state)}));
+    // Named as `send_saved_states()` sends them. Those with problems with the dataset list keep their JSON unparsed,
+    // as received, and their problems
+    let saved_state_problems = new Map(Object.entries(msg.saved_state_problems ?? {}));
+    let saved_filter_states = Object.entries(msg.saved_states).map(([name, state]) =>
+      saved_state_problems.has(name) ?
+        {name: name, json: state, problems: saved_state_problems.get(name)} :
+        {name: name, state: JSON.parse(state)}
+    );
     let received_filter_mode = msg.filter_mode;
     if (received_filter_mode !== FC.MODE.SIMPLE && received_filter_mode !== FC.MODE.BLOCKLY) {
       console.warn("Unknown filter mode '" + received_filter_mode + "', falling back to " + FC.MODE.SIMPLE);
