@@ -64,7 +64,7 @@ app_ui <- function(request_id) {
     )
 
   odg_button <- local({
-    if (isTRUE(get_config("odg")[["enable"]])) {
+    if (isTRUE(get_config("odg")[["enable"]]) && length(dataset_lists) > 0) {
       shiny::tags[["button"]](
         type = "button",
         class = "btn btn-default navbar-btn",
@@ -74,7 +74,19 @@ app_ui <- function(request_id) {
           "Shiny.setInputValue('%s', '%s', {priority: 'event'})",
           ns(ODG$ID$ODG_CODE_MENU),
           ODG$VAL$ODG_ALL
-        )
+        ),
+        title = "Output Document Generation"
+      )
+    } else if (isTRUE(get_config("odg")[["enable"]]) && length(dataset_lists) == 0) {
+      # Wrapped in a span because disabled sets pointer none and title is not shown
+      shiny::tags[["span"]](
+        shiny::tags[["button"]](
+          type = "button",
+          class = "btn btn-default navbar-btn",
+          disabled = NA,
+          shiny::icon("file-circle-minus")
+        ),
+        title = paste(ODG$MSG$ODG_BUTTON, "(Disabled due to no data)")
       )
     } else {
       NULL
