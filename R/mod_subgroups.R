@@ -231,31 +231,38 @@ build_subgroup_category_ui <- function(
   ui
 }
 
-mod_subgroup_ui <- function(id, subject_filter_dataset_name) {
+mod_subgroup_ui <- function(id, subject_filter_dataset_name, show_UI) {
   ns <- shiny::NS(id)
-  list(
+  if (!show_UI) {
     shiny::div(
       class = "p-1",
-      shiny::textInput(ns(ID_SG$SUBGROUP_NAME), label = NULL, placeholder = "Enter subgroup name"),
-      shiny::textInput(ns(ID_SG$SUBGROUP_LABEL), label = NULL, placeholder = "Enter subgroup label"),
+      shiny::p("No datasets")
+    )
+  } else {
+    list(
       shiny::div(
-        style = "display: flex; align-items:baseline",
-        shiny::span("Categories in subgroup", class = "mb-3 pe-1"),
-        shiny::selectInput(
-          ns(ID_SG$SUBGROUP_CAT_NUM),
-          NULL,
-          choices = 2:MAX_CATEGORIES,
-          selected = 2,
-          width = "auto",
-          selectize = FALSE
-        )
+        class = "p-1",
+        shiny::textInput(ns(ID_SG$SUBGROUP_NAME), label = NULL, placeholder = "Enter subgroup name"),
+        shiny::textInput(ns(ID_SG$SUBGROUP_LABEL), label = NULL, placeholder = "Enter subgroup label"),
+        shiny::div(
+          style = "display: flex; align-items:baseline",
+          shiny::span("Categories in subgroup", class = "mb-3 pe-1"),
+          shiny::selectInput(
+            ns(ID_SG$SUBGROUP_CAT_NUM),
+            NULL,
+            choices = 2:MAX_CATEGORIES,
+            selected = 2,
+            width = "auto",
+            selectize = FALSE
+          )
+        ),
+        shiny::uiOutput(ns(ID_SG$SUBGROUP_CAT_CONTAINER)),
+        shiny::actionButton(ns(ID_SG$ADD_SUBGROUP), label = "Add subgroup", class = "btn-sm", style = "flex: 2;"),
+        shiny::uiOutput(ns(ID_SG$SUBGROUPS))
       ),
-      shiny::uiOutput(ns(ID_SG$SUBGROUP_CAT_CONTAINER)),
-      shiny::actionButton(ns(ID_SG$ADD_SUBGROUP), label = "Add subgroup", class = "btn-sm", style = "flex: 2;"),
-      shiny::uiOutput(ns(ID_SG$SUBGROUPS))
-    ),
-    new_filter_ui(ns(ID_SG$FILTER), subject_filter_dataset_name)
-  )
+      new_filter_ui(ns(ID_SG$FILTER), subject_filter_dataset_name)
+    )
+  }
 }
 
 validate_subgroup_name <- function(subgroup_name, subject_dataset, subject_filter_dataset_name) {

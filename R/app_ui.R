@@ -41,7 +41,10 @@ app_ui <- function(request_id) {
       ),
       shiny::tabPanel(
         title = "Subgroup",
-        shiny::div(class = "dv_subgroup_menu", mod_subgroup_ui(ns(ID$SUBGROUP), subject_filter_dataset_name))
+        shiny::div(
+          class = "dv_subgroup_menu",
+          mod_subgroup_ui(ns(ID$SUBGROUP), subject_filter_dataset_name, length(dataset_lists) > 0)
+        )
       )
     )
   } else {
