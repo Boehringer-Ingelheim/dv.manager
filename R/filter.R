@@ -954,7 +954,8 @@ get_filter_info_sep <- (function(dataset_list, r_filter, filter_key_var) {
 
 json_validator <- function(...) jsonvalidate::json_validator(...)
 
-# Lazy loading the filter validator is costly it also enables it to run in installed packages
+# Created on first use: creating it is costly, and one created at install time would carry a dead V8 context in
+# installed packages
 from_filter_validator <- local({
   validator <- NULL
   function() {
@@ -1065,7 +1066,7 @@ filter_info_from_json <- function(dataset_list, json_filter, filter_key_var) {
 #' @keywords internal
 #' @noRd
 check_filter_state <- function(json_filter, dataset_list, filter_key_var) {
-  # Before parsing, `jsonlite::fromJSON()` reads a string that is not JSON as a file path or URL
+  # `parse_json()` errors on a string that is not JSON
   if (!checkmate::test_string(json_filter) || !isTRUE(jsonlite::validate(json_filter))) {
     return("It is not valid JSON.")
   }
@@ -1080,18 +1081,16 @@ check_filter_state <- function(json_filter, dataset_list, filter_key_var) {
   #   return("It is not a filter state.")
   # }
   # nolint end
-  # get_filter_info_sep() rejects most non-schema compliant states.
-  # Some  json will pass but they should be harmless (app starts and nothing is broken).
-  # They should be hand-modified, the app does not produce them:
+  # get_filter_info_sep() rejects most states that do not follow the schema.
+  # Some pass, harmlessly (the app starts and nothing breaks). Only hand-edited states have them:
   # - extra fields
   # - a non-string `dataset_list_name`
   # - `null` in `values`
-  # - `children` as an object ("cannot be represented"),
-  # - `values` as a string or numbers insted of arrays (selects nothing).
+  # - `children` as an object ("cannot be represented")
+  # - `values` as a string or numbers instead of arrays (selects nothing)
   #
-  # The only thing passing that would break the app is A non-list element (something that is not an object {...})
-  # would error before the function's `tryCatch()`.
-  # That can be covered by the check below.
+  # The only one that would break the app is a state that is not an object ({...}), which errors before the
+  # `tryCatch()` in get_filter_info_sep(). The check below covers it.
 
   if (!is.list(r_filter[["parsed"]])) {
     return("It is not a filter state.")
@@ -1190,8 +1189,8 @@ new_filter_server <- function(
       # Bookmarks may not correspond to currently loaded dataset
       problems <- character(0)
 
-      # A filter being applicable only depends on the presence of the columns and their type. We can speed up this checkers
-      # by removing all rows so the check below does not create masks, or create them trivially fast.
+      # A filter being applicable only depends on the presence of the columns and their type. Without rows, the checks
+      # below create no masks, or create them trivially fast.
       dataset_list_no_rows <- lapply(dataset_list, function(dataset) dataset[0, , drop = FALSE])
       attributes(dataset_list_no_rows) <- attributes(dataset_list)
 
