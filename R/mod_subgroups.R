@@ -441,6 +441,12 @@ mod_subgroup_server <- function(
         ID_SG$SUBGROUP_CAT_NUM,
         ID_SG$CHECK_SUBGROUP,
         ID_SG$LABEL_OTHERS,
+        ID_SG$ASSIGN_BTN,
+        ID_SG$CLEAR_ASSIGN_BTN,
+        ID_SG$REMOVE_SUBGROUP,
+        ID_SG$RESTORE_SUBGROUP,
+        ID_SG$APPLY_SUBGROUPS,
+        ID_SG$DISCARD_SUBGROUP_CHANGES,
         get_cat_label_id(1:MAX_CATEGORIES)
       )
     })
