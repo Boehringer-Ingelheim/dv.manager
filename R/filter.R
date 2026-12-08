@@ -1047,7 +1047,7 @@ new_filter_ui <- function(id, subject_dataset_name) {
 #'   app computes it. Returns the result of `merge_filter_info()`.
 #' @export
 filter_info_from_json <- function(dataset_list, json_filter, filter_key_var) {
-  r_filter <- r_filter_from_json_filter(json_filter, "main_server")
+  r_filter <- r_filter_from_json_filter(json_filter, "filter_info_from_json")
   r_filter_info_sep <- get_filter_info_sep(
     dataset_list,
     r_filter,
@@ -1731,7 +1731,7 @@ txt_tree_from_filter_info <- function(dataset_list, filter_info, json_filter) {
   )
   MAX_PRINTED_SUBSET_VALUES <- 5
 
-  f <- r_filter_from_json_filter(json_filter, "main_server")[["parsed"]][["filters"]]
+  f <- r_filter_from_json_filter(json_filter, "txt_tree_from_filter_info")[["parsed"]][["filters"]]
   udl <- dataset_list
 
   reference_list <- list()
