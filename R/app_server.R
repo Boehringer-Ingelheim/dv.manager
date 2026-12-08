@@ -52,10 +52,6 @@ app_server_ <- function(input, output, session, opts) {
   # Check if dataset must be reloaded in the next session
   check_data_reload(reload_period)
 
-  # TODO: Check when several users load the app datasets are loaded only once
-
-  # TODO: Run checkers more efficiently
-
   dataset_list <- local({
     ..t$add_period("dataset_list preparation", TRUE)
     on.exit(..t$add_period("dataset_list preparation", FALSE))
@@ -81,7 +77,7 @@ app_server_ <- function(input, output, session, opts) {
 
   subgroups <- local({
     # TODO: This bookmark could probably be moved into subgroup module so we don't have to call an "internal".
-    # Right now is not granted and my impression is this chunk should be stable in the future
+    # Right now it is not guaranteed and my impression is this chunk should be stable in the future
 
     subgroup_values_id <- ns(shiny::NS(ID$SUBGROUP, ID_SG$BOOKMARKED_SUBGROUPS))
 
