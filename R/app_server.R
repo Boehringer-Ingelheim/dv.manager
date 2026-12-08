@@ -104,8 +104,15 @@ app_server_ <- function(input, output, session, opts) {
       subgroups
     )
 
-    for (error in res[["error_list"]]$get_messages()) {
-      shiny::showNotification(error, type = "warning")
+    if (res[["error_list"]]$any()) {
+      shiny::showNotification(
+        shiny::div(
+          sprintf("[%s]", ID$SUBGROUP),
+          shiny::tags[["ul"]](lapply(res[["error_list"]]$get_messages(), shiny::tags[["li"]]))
+        ),
+        type = "warning",
+        duration = NULL
+      )
     }
 
     res[["result"]]
