@@ -6,45 +6,25 @@ app_server <- function(input = NULL, output = NULL, session = NULL) {
     "filter_key" = get_config("filter_key"),
     "startup_msg" = get_config("startup_msg"),
     "reload_period" = get_config("reload_period"),
-    "filter_info" = get_config("filter_info"),
+    "filter_default_state" = get_config("filter_default_state"),
     "enable_subgroup" = get_config("subgroup")[["enable"]],
-    "enable_odg" = get_config("odg")[["enable"]]
+    "enable_odg" = get_config("odg")[["enable"]],
+    "onBookmarked" = function(...) shiny::onBookmarked(...)
   )
 
   app_server_(input, output, session, opts)
 }
 
-app_server_module <- function(id) {
-  opts <- list(
-    "afmm_static" = get_config("afmm_static"),
-    "module_info" = get_config("module_info"),
-    "filter_dataset_name" = get_config("filter_dataset_name"),
-    "filter_key" = get_config("filter_key"),
-    "startup_msg" = get_config("startup_msg"),
-    "reload_period" = get_config("reload_period"),
-    "filter_info" = get_config("filter_info"),
-    "enable_subgroup" = get_config("subgroup")[["enable"]],
-    "enable_odg" = get_config("odg")[["enable"]]
-  )
-  shiny::moduleServer(id = id, module = function(input, output, session) app_server_(input, output, session, opts))
-}
-
 app_server_ <- function(input, output, session, opts) {
   ns <- session[["ns"]]
 
+  # `shiny::testServer()` sessions have no restore context
+  bmk <- if (is.null(session$restoreContext)) list() else session$restoreContext$asList()
+  bmk_input <- bmk[["input"]]
+  bmk_values <- bmk[["values"]]
+
   ..t$add_period("app_server_", TRUE)
   on.exit(..t$add_period("app_server_", FALSE), add = TRUE)
-
-  # Inject tools available for the rest of modules
-  session$userData$manager_utils <- list(
-    switch_tab = function(selected) {
-      .Defunct(
-        "affm[[\"utils\"]][[\"switch_function\"]]",
-        msg = "Switch function has been moved to the list of arguments passed to the module"
-      )
-      session$sendCustomMessage("set_active_tab", list(tab_id = selected))
-    }
-  )
 
   afmm_static <- opts[["afmm_static"]]
   dataset_lists <- afmm_static[["data"]]
@@ -58,8 +38,9 @@ app_server_ <- function(input, output, session, opts) {
   filter_key_var <- opts[["filter_key"]]
   startup_msg <- opts[["startup_msg"]]
   reload_period <- opts[["reload_period"]]
-  filter_info <- opts[["filter_info"]]
   enable_subgroup <- opts[["enable_subgroup"]]
+
+  onBookmarked <- opts[["onBookmarked"]]
 
   public_odg_ids <- do.call(poc, unclass(ODG$VARNAME)[!endsWith(names(ODG$VARNAME), "_")])
   afmm_static[["odg"]] <- list(
@@ -71,237 +52,165 @@ app_server_ <- function(input, output, session, opts) {
   # Check if dataset must be reloaded in the next session
   check_data_reload(reload_period)
 
+  dataset_list <- local({
+    ..t$add_period("dataset_list preparation", TRUE)
+    on.exit(..t$add_period("dataset_list preparation", FALSE))
+
+    if (length(dataset_lists) > 0) {
+      dataset_list_name <- bmk_input[[ns(ID$DATASET_LIST_SELECTOR)]]
+      if (!checkmate::test_choice(dataset_list_name, names(dataset_lists))) {
+        dataset_list_name <- names(dataset_lists)[[1]]
+      }
+      dataset_list <- dataset_lists[[dataset_list_name]]
+    } else {
+      dataset_list_name <- NULL
+      dataset_list <- list()
+    }
+
+    if (is.function(dataset_list)) {
+      dataset_list <- dataset_list()
+    }
+
+    # The ODG document prepares the dataset list it loads with the same function
+    prepare_dataset_list(dataset_list, dataset_list_name)
+  })
+
+  subgroups <- local({
+    # TODO: This bookmark could probably be moved into subgroup module so we don't have to call an "internal".
+    # Right now it is not guaranteed and my impression is this chunk should be stable in the future
+
+    subgroup_values_id <- ns(shiny::NS(ID$SUBGROUP, ID_SG$BOOKMARKED_SUBGROUPS))
+
+    if (
+      (enable_subgroup) &&
+        (subgroup_values_id %in% names(bmk_values)) &&
+        !is.null(bmk_values[[subgroup_values_id]])
+    ) {
+      subgroups <- bmk_values[[subgroup_values_id]]
+    } else {
+      subgroups <- list()
+    }
+    subgroups
+  })
+
+  applied_subgroups <- local({
+    ..t$add_period("apply_subgroups", TRUE)
+    on.exit(..t$add_period("apply_subgroups", FALSE))
+
+    res <- apply_subgroups(
+      dataset_list,
+      subject_filter_dataset_name,
+      filter_key_var,
+      subgroups
+    )
+
+    if (res[["error_list"]]$any()) {
+      shiny::showNotification(
+        shiny::div(
+          sprintf("[%s]", ID$SUBGROUP),
+          shiny::tags[["ul"]](lapply(res[["error_list"]]$get_messages(), shiny::tags[["li"]]))
+        ),
+        type = "warning",
+        duration = NULL
+      )
+    }
+
+    res[["result"]]
+  })
+
+  incorrect_subgroups <- applied_subgroups[["incorrect_subgroups"]]
+
+  if (enable_subgroup) {
+    # Before `dataset_list` gets the subgroups: new subgroups are defined on the dataset list without them
+    subgroup_server <- mod_subgroup_server(
+      ID$SUBGROUP,
+      dataset_list,
+      subgroups,
+      incorrect_subgroups,
+      subject_filter_dataset_name,
+      filter_key_var
+    )
+  }
+
+  dataset_list <- applied_subgroups[["dataset_list"]]
+
+  # Bookmarks the app and shows `modal(url)` to open the bookmark here or in a new tab
+  offer_bookmark <- function(modal) {
+    # onBookmarked() errors in modules, it lives in the root session.
+    # Registered and unregistered so when using the regular bookmark button the behavior is the same
+    unregister <- onBookmarked(function(url) shiny::showModal(modal(url)))
+    on.exit(unregister())
+    session[["doBookmark"]]()
+  }
+
   if (!is.null(startup_msg)) {
     shiny::showModal(startup_msg)
   }
 
   log_inform(sprintf("Filtering key: %s", filter_key_var))
 
-  url_parameters <- shiny::reactiveVal()
+  json_filter <- new_filter_server(
+    ID$FILTER,
+    dataset_list,
+    filter_key_var,
+    state = opts[["filter_default_state"]]
+  )
 
-  shiny::observe({
-    url_parameters(shiny::parseQueryString(session$clientData$url_search))
-    if (!is.null(url_parameters()[["data_name"]])) {
-      shiny::updateSelectizeInput(inputId = "selector", selected = url_parameters()[["data_name"]])
+  filter_info <- shiny::reactive({
+    filter_info <- filter_info_from_json(dataset_list, json_filter(), filter_key_var)
+
+    shiny::req(
+      !filter_info[["error_list"]]$any_has_class(FC$ERRORS$FILTER_IS_NA$class) &&
+        !filter_info[["error_list"]]$any_has_class(
+          FC$ERRORS$UNFILTERED_DATASET_LIST_NAME_FILTER_DATASET_LIST_NAME_MISMATCH$class
+        )
+    )
+
+    if (filter_info[["error_list"]]$any()) {
+      msg <- shiny::div(
+        shiny::p(paste(filter_info[["error_list"]]$get_messages(), collapse = "; ")),
+        shiny::p("Please select a valid filter or clear current filter to continue")
+      )
+      shiny::showNotification(msg, type = "error", duration = NULL)
+      shiny::req(FALSE)
     }
+
+    list(
+      info = filter_info[["result"]][["filter_info"]],
+      subjects = filter_info[["result"]][["subjects"]]
+    )
   })
 
-  selected_dataset_list <- sm_mr(
-    {
-      dataset_list_name <- input[["selector"]]
-      shiny::req(checkmate::test_string(dataset_list_name, min.chars = 1))
-      ..t$add_period("selected_dataset_list", TRUE)
-      on.exit(..t$add_period("selected_dataset_list", FALSE))
-      assert(dataset_list_name %in% names(dataset_lists))
+  observe_filter_row_count(ID$FILTER, shiny::reactive(filter_info()[["info"]]))
 
-      if (is.function(dataset_lists[[dataset_list_name]])) {
-        d <- dataset_lists[[dataset_list_name]]()
-      } else {
-        d <- dataset_lists[[dataset_list_name]]
-      }
-
-      df <- dv.manager::add_date_range(d)
-      attr(df, "dataset_list_name") <- dataset_list_name
-      df
-    },
-    varname = ODG$VARNAME$SELECTED_DATASET_LIST
-  )
-
-  if (enable_subgroup) {
-    subgroups <- mod_subgroup_server(
-      ID$SUBGROUP,
-      selected_dataset_list,
-      subject_filter_dataset_name,
-      filter_key_var
-    )
-  } else {
-    subgroups <- list(
-      set_incorrect_subgroups = function(...) {},
-      subgroups = shiny::reactive(list())
-    )
-  }
-
-  unfiltered_dataset_list_ <- sm_mr2(
-    {
-      ..t$add_period("unfiltered_dataset_list_", TRUE)
-      on.exit(..t$add_period("unfiltered_dataset_list_", FALSE))
-
-      res_apply_subgroups <- sm_me(
-        {
-          dv.manager::apply_subgroups(
-            ..(selected_dataset_list()),
-            ..(subject_filter_dataset_name),
-            ..(filter_key_var),
-            subgroups = ..(subgroups[["subgroups"]]())
-          )
-        },
-        bindToReturn = TRUE
-      )
-
-      res_apply_subgroups
-    },
-    inline = TRUE,
-    varname = ODG$VARNAME$UNFILTERED_DATASET_LIST_
-  )
-
-  unfiltered_dataset_list <- sm_mr2(
-    {
-      ..t$add_period("unfiltered_dataset_list", TRUE)
-      on.exit(..t$add_period("unfiltered_dataset_list", FALSE))
-
-      for (error in unfiltered_dataset_list_()[["error_list"]]$get_messages()) {
-        shiny::showNotification(error, type = "warning")
-      }
-      app_incorrect_subgroups <- unfiltered_dataset_list_()[["result"]][["incorrect_subgroups"]]
-      subgroups[["set_incorrect_subgroups"]](app_incorrect_subgroups)
-
-      sm_me(
-        {
-          res_apply_subgroups <- ..(unfiltered_dataset_list_())
-          # ODG: only met in the document, the app leaves incorrect subgroups out with a warning, which
-          # `app_incorrect_subgroups` records. The document reloads the data with `load_fn`, which may return
-          # different data than the app holds, so other subgroups may fail
-          incorrect_in_app <- ..(app_incorrect_subgroups)
-          incorrect_in_document <- res_apply_subgroups[["result"]][["incorrect_subgroups"]]
-          if (!setequal(incorrect_in_document, incorrect_in_app)) {
-            stop(paste(
-              "The subgroups cannot be applied as in the app to the data loaded for this document,",
-              "it may differ from the data in the app.",
-              sprintf(
-                "Subgroups not applied in the app: [%s], in this document: [%s].",
-                toString(incorrect_in_app),
-                toString(incorrect_in_document)
-              ),
-              paste(res_apply_subgroups[["error_list"]]$get_messages(), collapse = "; ")
-            ))
-          }
-          res_apply_subgroups[["result"]][["dataset_list"]]
-        },
-        localize = TRUE
-      )
-    },
-    varname = ODG$VARNAME$UNFILTERED_DATASET_LIST
-  )
-
-  unfiltered_dataset_list_with_filter_info_ <- sm_mr2(
-    {
-      ..t$add_period("unfiltered_dataset_list_with_filter_info_", TRUE)
-      on.exit(..t$add_period("unfiltered_dataset_list_with_filter_info_", FALSE))
-      # Place reqs here so all elements are synchronized before going forward
-      # Consider generation counters (Check current approach)
-
-      res <- sm_me(
-        {
-          r_unfiltered_dataset_list <- ..(shiny::isolate(unfiltered_dataset_list()))
-          r_dataset_list_filter <- ..(dataset_list_filter()) # List that describes the filter no need of solving it in shinymeta
-          filter_key_var <- ..(filter_key_var)
-          filter_info <- dv.manager::combine_filter_info(dv.manager::get_filter_info(
-            r_unfiltered_dataset_list,
-            r_dataset_list_filter,
-            filter_key_var
-          ))
-
-          list(
-            unfiltered_dataset_list = r_unfiltered_dataset_list,
-            filter_info = filter_info[["result"]][["filter_info"]],
-            get_filtered_dataset = dv.manager::get_filtered_dataset,
-            error_list = filter_info[["error_list"]],
-            dataset_list_filter = r_dataset_list_filter
-          )
-        },
-        localize = TRUE
-      )
-
-      res
-    },
-    inline = TRUE,
-    varname = ODG$VARNAME$UNFILTERED_INFO_DATASET_LIST_
-  )
-
-  unfiltered_dataset_list_with_filter_info <- sm_mr2(
-    {
-      ..t$add_period("unfiltered_dataset_list_with_filter_info", TRUE)
-      on.exit(..t$add_period("unfiltered_dataset_list_with_filter_info", FALSE))
-      # Place reqs here so all elements are synchronized before going forward
-      # Consider generation counters (Check current approach)
-
-      shiny::req(
-        # Wait until filter info is ready
-        !unfiltered_dataset_list_with_filter_info_()[["error_list"]]$any_has_class(FC$ERRORS$FILTER_IS_NA$class) &&
-          !unfiltered_dataset_list_with_filter_info_()[["error_list"]]$any_has_class(
-            FC$ERRORS$UNFILTERED_DATASET_LIST_NAME_FILTER_DATASET_LIST_NAME_MISMATCH$class
-          )
-      )
-
-      if (unfiltered_dataset_list_with_filter_info_()[["error_list"]]$any()) {
-        msg <- shiny::div(
-          shiny::p(paste(unfiltered_dataset_list_with_filter_info_()[["error_list"]]$get_messages(), collapse = "; ")),
-          shiny::p("Please select a valid filter or clear current filter to continue")
-        )
-        shiny::showNotification(msg, type = "error", duration = NULL)
-        shiny::req(FALSE)
-      }
-
-      res <- sm_me(
-        {
-          with_filter_info <- ..(unfiltered_dataset_list_with_filter_info_())
-          # ODG: only met in the document, the app handles these errors above. The document reloads the data with
-          # `load_fn`, which may return different data than the app holds, e.g. without a filtered variable
-          if (with_filter_info[["error_list"]]$any()) {
-            stop(paste(
-              "The filter cannot be applied to the data loaded for this document,",
-              "it may differ from the data in the app:",
-              paste(with_filter_info[["error_list"]]$get_messages(), collapse = "; ")
-            ))
-          }
-          with_filter_info
-        },
-        localize = TRUE
-      )
-
-      ..t$add_event("received unfiltered_dataset_list_with_filter_info")
-
-      res
-    },
-    varname = ODG$VARNAME$UNFILTERED_INFO_DATASET_LIST
-  )
-
-  filtered_dataset_list <- sm_mr2(
+  filtered_dataset_list <- shiny::reactive(
     {
       ..t$add_period("filtered_dataset_list", TRUE)
       on.exit(..t$add_period("filtered_dataset_list", FALSE))
-      fd <- sm_me({
-        r_unfiltered_dataset_list_with_filter_info <- ..(unfiltered_dataset_list_with_filter_info())
-
-        dv.manager::get_filtered_dataset_list(r_unfiltered_dataset_list_with_filter_info)
-      })
+      r_filter_info <- filter_info()[["info"]]
+      fd <- dv.manager::get_filtered_dataset_list(dataset_list, r_filter_info)
       ..t$add_event("received filtered_dataset_list")
       fd
-    },
-    varname = ODG$VARNAME$FILTERED_DATASET_LIST
+    }
   )
 
-  raw_filter <- new_filter_server(
-    ID$FILTER,
-    unfiltered_dataset_list,
-    subject_filter_dataset_name,
-    unfiltered_dataset_list_with_filter_info
-  )
-
-  dataset_list_filter <- sm_mr(
-    dv.manager::r_filter_from_json_filter(..(raw_filter()), "main_server"),
-    inline = TRUE,
-    varname = ODG$VARNAME$DATASET_FILTER_
-  )
+  # Backward compatibility only, to be removed
+  unfiltered_dataset_list_with_filter_info <- shiny::reactive({
+    r_filter_info <- filter_info()
+    new_unfiltered_dataset_list_with_filter_info(
+      dataset_list,
+      r_filter_info[["info"]]
+    )
+  })
 
   shiny::observeEvent(
     {
       input[[ID$NAV_HEADER]]
-      dataset_list_filter() # FIXME: We depend on this because redrawing the filter replaces the elements on the screen and removes the hidden property
+      filter_info() # FIXME: We depend on this because redrawing the filter replaces the elements on the screen and removes the hidden property
       # We don't want to redraw everytime we switch tabs an alternative to this strategy should be found (hovng)
     },
     {
-      all_nm <- names(selected_dataset_list())
+      all_nm <- names(dataset_list)
       current_tab <- input[[ID$NAV_HEADER]]
 
       exists_current_module <- !is.null(current_tab) && current_tab %in% names(module_names)
@@ -338,7 +247,7 @@ app_server_ <- function(input, output, session, opts) {
       log_warn(
         "(Message for the module developer) afmm[[\"unfiltered_dataset\"]] will be deprecated in future versions. Please replace by afmm[[\"unfiltered_dataset_list\"]]."
       ) # nolintr
-      unfiltered_dataset_list()
+      dataset_list
     }),
     filtered_dataset = shiny::reactive({
       log_warn(
@@ -346,26 +255,30 @@ app_server_ <- function(input, output, session, opts) {
       ) # nolintr
       filtered_dataset_list()
     }),
-    unfiltered_dataset_list = unfiltered_dataset_list,
+    unfiltered_dataset_list = shiny::reactive({
+      dataset_list
+    }),
     filtered_dataset_list = filtered_dataset_list,
     unfiltered_dataset_list_with_filter_info = unfiltered_dataset_list_with_filter_info,
-    url_parameters = url_parameters,
+    filter_info = filter_info,
     dataset_name = shiny::reactive({
       log_warn(
         "(Message for the module developer) afmm[[\"dataset_name\"]]() will be deprecated in future versions. Please replace by attr(afmm[[\"unfiltered_dataset_list_with_filter_info\"]]()[[\"unfiltered_dataset_list\"]], \"dataset_list_name\")."
       )
-      input$selector
+      attr(dataset_list, "dataset_list_name")
     }),
     dataset_metadata = list(
       name = shiny::reactive({
         log_warn(
           "(Message for the module developer) afmm[[\"dataset_metadata\"]][[\"name\"]]() will be deprecated in future versions. Please replace by attr(afmm[[\"unfiltered_dataset_list_with_filter_info\"]]()[[\"unfiltered_dataset_list\"]], \"dataset_list_name\")."
         ) # nolintr
-        attr(unfiltered_dataset_list(), "dataset_list_name")
+        attr(dataset_list, "dataset_list_name")
       }),
       date_range = shiny::reactive({
-        "(Message for the module developer) afmm[[\"dataset_metadata\"]][[\"date_range\"]] will be deprecated in future versions. Please replace by attr(afmm[[\"unfiltered_dataset_list_with_filter_info\"]]()[[\"unfiltered_dataset_list\"]], \"date_range\")."
-        attr(unfiltered_dataset_list(), "date_range")
+        log_warn(
+          "(Message for the module developer) afmm[[\"dataset_metadata\"]][[\"date_range\"]] will be deprecated in future versions. Please replace by attr(afmm[[\"unfiltered_dataset_list_with_filter_info\"]]()[[\"unfiltered_dataset_list\"]], \"date_range\")."
+        )
+        attr(dataset_list, "date_range")
       })
     ),
     module_output = module_output_fn,
@@ -407,12 +320,14 @@ app_server_ <- function(input, output, session, opts) {
         session$sendCustomMessage("set_active_tab", list(id = session[["ns"]](ID$NAV_HEADER), tab_id = selected))
       }
     ),
+    static_dataset_list = dataset_list,
     filter_metadata = list(
       output = shiny::reactive({
         log_warn(
           "You are using afmm[['filter_metadata']][['output']]. This is not a public element and it may disappear or be modified without notice"
         )
-        dataset_list_filter()
+        # `list(parsed, raw)`, or `NA_character_` before the filter sends its state
+        r_filter_from_json_filter(json_filter(), ns(ID$FILTER))
       })
     )
   )
@@ -440,16 +355,38 @@ app_server_ <- function(input, output, session, opts) {
   }
 
   if (length(dataset_lists) > 0) {
-    # Not a fan of priorities, but this should run first thing whenever there is a new value in the selector
+    # Dataset list is fixed for the session
+    # Selecting another one bookmarks the app with the new selection
+    # And opens it here or in a new tab
     shiny::observeEvent(
-      input[["selector"]],
-      session[["sendCustomMessage"]]("dv_manager_show_overlay", list(message = "Loading dataset")),
-      priority = 1000
+      input[[ID$DATASET_LIST_SELECTOR]],
+      {
+        loaded_dataset_list_name <- attr(dataset_list, "dataset_list_name")
+        requested_dataset_list_name <- input[[ID$DATASET_LIST_SELECTOR]]
+        shiny::req(!identical(requested_dataset_list_name, loaded_dataset_list_name))
+
+        # The bookmark holds the applied subgroups only, edits not applied yet stay in this tab
+        pending_subgroup_changes <- enable_subgroup &&
+          any(get_subgroup_status(subgroup_server[["draft_subgroups"]](), subgroups) != STATUS_SG$APPLIED)
+
+        offer_bookmark(function(url) {
+          dataset_list_bookmark_modal(
+            requested_dataset_list_name,
+            loaded_dataset_list_name,
+            url,
+            pending_subgroup_changes
+          )
+        })
+
+        # Bookmark holds the selection so we return it back to the previous dataset
+        shiny::updateSelectInput(session, ID$DATASET_LIST_SELECTOR, selected = loaded_dataset_list_name)
+      },
+      ignoreInit = TRUE
     )
     # Once everything data is ready we wait until all modules have been processed. Onflushed runs once all observers and
     # outputs are finished.
     # This also fires on every filter change, update (not show) so the overlay only appears while loading a dataset list
-    shiny::observeEvent(unfiltered_dataset_list_with_filter_info(), {
+    shiny::observeEvent(filter_info(), {
       session[["sendCustomMessage"]]("dv_manager_update_overlay_if_visible", list(message = "Setting up modules"))
       session[["onFlushed"]](function() session[["sendCustomMessage"]]("dv_manager_hide_overlay", list()), once = TRUE)
     })
@@ -457,34 +394,33 @@ app_server_ <- function(input, output, session, opts) {
     session[["sendCustomMessage"]]("dv_manager_hide_overlay", list())
   }
 
+  if (enable_subgroup) {
+    # Subgroups are fixed for the session
+    # Applying the edited subgroups bookmarks the app with them
+    # And opens it here or in a new tab
+    shiny::observeEvent(
+      subgroup_server[["subgroups"]](),
+      {
+        status <- get_subgroup_status(subgroup_server[["subgroups"]](), subgroups)
+        shiny::req(any(status != STATUS_SG$APPLIED))
+
+        offer_bookmark(function(url) subgroup_bookmark_modal(status, url))
+
+        # Bookmark holds the requested subgroups so we return them back to the ones applied in this tab
+        subgroup_server[["subgroups"]](subgroups)
+      },
+      ignoreInit = TRUE
+    )
+  }
+
   # Dataset name and date
 
   output$dataset_name <- shiny::renderText({
-    paste0("Dataset name: ", input$selector)
+    paste0("Dataset name: ", attr(dataset_list, "dataset_list_name"))
   })
 
-  date_range <- sm_mr(
-    {
-      dr <- attr(..(unfiltered_dataset_list()), "date_range")
-
-      if (!any(is.na(dr))) {
-        dr <- format(dr, "%Y-%b-%d (%Z)")
-        if (dr[1] != dr[2]) {
-          date_string <- sprintf("%s - %s", dr[1], dr[2])
-        } else {
-          date_string <- dr[1]
-        }
-      } else {
-        date_string <- "Date unavailable"
-      }
-      date_string
-    },
-    varname = ODG$VARNAME$DATE_RANGE_,
-    localize = TRUE
-  )
-
   output[["dataset_date"]] <- shiny::renderText({
-    paste0("Dataset date: ", date_range())
+    paste0("Dataset date: ", dv.manager::format_date_range(attr(dataset_list, "date_range")))
   })
 
   #### Options modal
@@ -496,18 +432,13 @@ app_server_ <- function(input, output, session, opts) {
   ### ODG
   if (isTRUE(opts[["enable_odg"]])) {
     local({
-      filter_odg <- sm_mr2(
-        {
-          shiny::req(unfiltered_dataset_list_with_filter_info())
-
-          sm_me({
-            dv.manager::txt_tree_from_filter_info(
-              ..(unfiltered_dataset_list_with_filter_info())
-            )
-          })
-        },
-        varname = ODG$VARNAME$FILTER_TXT_TREE_
-      )
+      load_fn <- attr(dataset_list, "load_fn")
+      load_fn_problem <- character(0)
+      if (is.null(load_fn)) {
+        load_fn_problem <- "No `load_fn` attribute found."
+      } else if (!checkmate::test_function(load_fn, nargs = 0)) {
+        load_fn_problem <- "`load_fn` must be a function without arguments."
+      }
 
       # Flatten ODG elements and set defaults for missing entries
       odg_elements <- local({
@@ -530,7 +461,6 @@ app_server_ <- function(input, output, session, opts) {
 
               first_module_element <- jdx == 1
               current_element[["label"]] <- current_element[["label"]] %||% current_element_list_nm
-              current_element[["info"]] <- current_element[["info"]] %||% current_element[["label"]]
               current_element[["id"]] <- paste0(module_id, "-", current_element_list_nm)
               current_element[["is_first_module_element"]] <- first_module_element
               current_element[["module_name"]] <- module_name
@@ -553,6 +483,17 @@ app_server_ <- function(input, output, session, opts) {
                   current_element[["chunk_label"]]
                 ))
               }
+
+              # Warn here on startup. Fail in a controlled way on preprocess step
+              codegen_problems <- check_odg_codegen(current_element[["codegen"]])
+              if (length(codegen_problems) > 0) {
+                log_warn(sprintf(
+                  "ODG element `%s` will show an error in the output document: %s",
+                  current_element[["id"]],
+                  codegen_problems
+                ))
+              }
+
               res[[current_element[["id"]]]] <- current_element
             }
           }
@@ -578,20 +519,17 @@ app_server_ <- function(input, output, session, opts) {
 
       is_output_selected_for_odg <- NULL # TODO replace by reactiveValue so it can be used in the testServer?
       shiny::observeEvent(input[[ODG$ID$ODG_CODE_MENU]], {
-        load_fn <- attr(selected_dataset_list(), "load_fn")
-        # Only its body goes into the document, see vignette("odg")
-        if (!checkmate::test_function(load_fn, nargs = 0)) {
-          dataset_list_name <- attr(selected_dataset_list(), "dataset_list_name")
+        if (length(load_fn_problem) > 0) {
+          dataset_list_name <- attr(dataset_list, "dataset_list_name")
           user_msg <- sprintf(
             "Current dataset list `%s` is not configured for generating output documentation.",
             dataset_list_name
           )
-          dev_msg <- sprintf(
+          log_warn(sprintf(
             "Generating output documentation not possible for `%s`. %s",
             dataset_list_name,
-            if (is.null(load_fn)) "No `load_fn` attribute found." else "`load_fn` must be a function without arguments."
-          )
-          log_warn(dev_msg)
+            load_fn_problem
+          ))
           shiny::showNotification(user_msg, type = "error")
           shiny::req(FALSE)
         }
@@ -627,107 +565,51 @@ app_server_ <- function(input, output, session, opts) {
           # Whatever fails here leaves no file to download, and the browser only reports a failed download
           tryCatch(
             shiny::withProgress(message = "Generating output documentation", expr = {
-              output_format <- input[[ODG$ID$OUTPUT_FORMAT]]
               document_name <- sanitize_odg_file_name(input[[ODG$ID$FILE_NAME]])
 
               # The ODG menu already refuses to open for such a `load_fn`, the download does not rely on it
-              load_fn <- attr(selected_dataset_list(), "load_fn")
-              if (!checkmate::test_function(load_fn, nargs = 0)) {
-                stop(sprintf(
-                  "`load_fn` of dataset list `%s` must be a function without arguments",
-                  attr(selected_dataset_list(), "dataset_list_name")
-                ))
+              if (length(load_fn_problem) > 0) {
+                stop(load_fn_problem)
               }
 
-              ec <- shiny::isolate({
-                .ec <- shinymeta::newExpansionContext()
-                fn <- body(load_fn)
-                dln <- attr(selected_dataset_list(), "dataset_list_name")
-                .ec$substituteMetaReactive(selected_dataset_list, function() {
-                  # This metaExpression contains part of the logic of selected dataset list, add date_range and
-                  # attribute. It is not ideal as they may get desynchronized in the future
-                  sm_me({
-                    # local(): a return() in load_fn ends the load only, the steps below still run
-                    df <- local(..(fn))
-
-                    # (s) Backwards compatibility this should not be here
-                    df <- dv.manager::from_char_vars_to_factor_vars_dataset_list(df)
-                    df <- dv.manager::from_grouped_tbl_to_df_dataset_list(df)
-                    # (e) Backwards compatibility this should not be here
-
-                    df <- dv.manager::add_date_range(df)
-                    attr(df, "dataset_list_name") <- ..(dln)
-                    df
-                  })
+              # The dataset list and the subgroups are fixed for the session, only the filter is read now.
+              # `filter_info()` `req()`s while the filter has errors, a silent error that leaves no file
+              data_code <- build_odg_data_code(
+                load_fn = load_fn,
+                dataset_list_name = attr(dataset_list, "dataset_list_name"),
+                subject_filter_dataset_name = subject_filter_dataset_name,
+                filter_key_var = filter_key_var,
+                subgroups = subgroups,
+                incorrect_subgroups = incorrect_subgroups,
+                filter_json = shiny::isolate({
+                  filter_info()
+                  json_filter()
                 })
-                .ec
-              })
-
-              get_code_in_context <- function(x) {
-                shinymeta::expandChain(
-                  x,
-                  .expansionContext = ec
-                ) |>
-                  shinymeta::formatCode(formatter = format_odg_code, width = 400L) |>
-                  as.character() |>
-                  paste(collapse = "\n")
-              }
-
-              # Order of calls to get_code_in_context is relevant, once an element has been expanded in a given
-              # expansion context, any additional attempt to expand it will return an empty string
-              # Therefore we need to make sure that all relevant elements are included in the report and also
-              # in the correct order. It is better to resolve those outside of the call as the internal order of
-              # resolving due to promises may not be the same.
-              #> x <- function() message("x")
-              #> y <- function() message("y")
-              #> z <- function(a,b){b;a}
-              #> z(x(), y())
-
-              data_code <- get_code_in_context(invisible(unfiltered_dataset_list_with_filter_info()))
-              filtered_data_code <- get_code_in_context(invisible(filtered_dataset_list()))
-
-              date_section <- build_date_section(selected_dataset_list, date_range, get_code_in_context)
-              in_app_hashes <- hash_dataset_list(selected_dataset_list())
-              hardcoded_hash_section <- build_hardcoded_hash_section(in_app_hashes)
-              dynamic_hash_section <- build_dynamic_hash_section(
-                selected_dataset_list,
-                in_app_hashes,
-                output_format,
-                get_code_in_context
               )
 
-              filter_txt_section <- build_filter_txt_section(filter_odg, output_format, get_code_in_context)
-
-              filter_reference_list_txt_section <- build_filter_reference_section(
-                filter_odg,
-                output_format,
-                get_code_in_context
-              )
+              # The document hashes its dataset list with the subgroups too
+              in_app_hashes <- hash_dataset_list(dataset_list)
 
               log_inform("Preprocessing ODG elements")
               selected_odg_elements <- preprocess_odg_elements(
-                odg_elements[names(is_output_selected_for_odg)[is_output_selected_for_odg]],
-                output_format,
-                get_code_in_context
+                odg_elements[names(is_output_selected_for_odg)[is_output_selected_for_odg]]
               )
 
               log_inform("Creating rmarkdown")
               rmarkdown <- build_odg_rmd(
                 selected_odg_elements = selected_odg_elements,
-                output_format = output_format,
                 data_code = data_code,
-                filtered_data_code = filtered_data_code,
                 sections = list(
-                  date = date_section,
-                  hardcoded_hash = hardcoded_hash_section,
-                  dynamic_hash = dynamic_hash_section,
-                  filter_txt = filter_txt_section,
-                  filter_reference = filter_reference_list_txt_section
+                  date = build_date_section(),
+                  hardcoded_hash = build_hardcoded_hash_section(in_app_hashes),
+                  dynamic_hash = build_dynamic_hash_section(in_app_hashes),
+                  filter_txt = build_filter_txt_section(),
+                  filter_reference = build_filter_reference_section()
                 ),
                 templates = list(
-                  header = ODG$TEMPLATES$HEADER[[output_format]],
-                  session_info = ODG$TEMPLATES$SESSION_INFO[[output_format]],
-                  footer = ODG$TEMPLATES$FOOTER[[output_format]]
+                  header = ODG$TEMPLATES$HEADER,
+                  session_info = ODG$TEMPLATES$SESSION_INFO,
+                  footer = ODG$TEMPLATES$FOOTER
                 )
               )
 
@@ -777,6 +659,35 @@ app_server_ <- function(input, output, session, opts) {
   }
 }
 
+#' The `unfiltered_dataset_list_with_filter_info` list of `afmm`, kept for backward compatibility, to be removed
+#'
+#' The ODG document builds its variable of the same name with it.
+#'
+#' @param unfiltered_dataset_list `[list]` Dataset list with the subgroups, before the filter.
+#' @param filter_info `[list]` `result$filter_info` of `filter_info_from_json()`.
+#' @return `[list]` `unfiltered_dataset_list`, `filter_info` and `get_filtered_dataset`.
+#' @keywords internal
+#' @noRd
+new_unfiltered_dataset_list_with_filter_info <- function(
+  unfiltered_dataset_list,
+  filter_info
+) {
+  list(
+    unfiltered_dataset_list = unfiltered_dataset_list,
+    filter_info = filter_info,
+    # Old call shape `x[["get_filtered_dataset"]](x, name, vars, mask)`
+    get_filtered_dataset = function(ufdsl_list, name, vars, mask) {
+      dv.manager::get_filtered_dataset(
+        ufdsl_list[["unfiltered_dataset_list"]],
+        ufdsl_list[["filter_info"]],
+        name,
+        vars,
+        mask
+      )
+    }
+  )
+}
+
 # Convoluted way of having a testable server function
 # TestServer reads the caller environment
 # Therefore, when running a wrapped function like
@@ -794,4 +705,118 @@ app_server_test <- function(opts) {
   # Remove opts argument. It will be taken from this closure
   f <- rlang::new_function(rlang::exprs(input = , output = , session = ), rlang::fn_body(app_server_))
   f
+}
+
+#' Modal offering a dataset list bookmark
+#'
+#' @param requested_dataset_list_name `[character(1)]` dataset list restored by `url`
+#' @param loaded_dataset_list_name `[character(1)]` dataset list kept by the current tab
+#' @param url `[character(1)]` bookmark URL
+#' @param pending_subgroup_changes `[logical(1)]` the current tab has subgroup edits not applied yet
+#' @return `[shiny.tag]` modal dialog
+#' @keywords internal
+dataset_list_bookmark_modal <- function(
+  requested_dataset_list_name,
+  loaded_dataset_list_name,
+  url,
+  pending_subgroup_changes = FALSE
+) {
+  pill <- function(x, class) shiny::tags[["span"]](class = paste("badge rounded-pill", class), x)
+
+  bookmark_modal(
+    title = "Switch dataset list?",
+    shiny::div(
+      class = "d-flex flex-wrap align-items-center gap-1",
+      shiny::tags[["span"]](class = "me-1", "Dataset list:"),
+      pill(loaded_dataset_list_name, "text-bg-light border"),
+      shiny::icon("arrow-right"),
+      shiny::tags[["span"]](class = "visually-hidden", "to"),
+      pill(requested_dataset_list_name, "text-bg-primary")
+    ),
+    if (pending_subgroup_changes) {
+      shiny::div(
+        class = "alert alert-warning mt-3 mb-0",
+        "You have subgroup changes that are not applied, the new dataset list starts without them."
+      )
+    },
+    url = url,
+    action = "Switch"
+  )
+}
+
+#' Modal offering a subgroup bookmark
+#'
+#' @param status `[character(n)]` subgroup status of `url` against the current tab, from `get_subgroup_status()`
+#' @param url `[character(1)]` bookmark URL
+#' @return `[shiny.tag]` modal dialog
+#' @keywords internal
+subgroup_bookmark_modal <- function(status, url) {
+  changes <- status[status != STATUS_SG$APPLIED]
+  changes <- changes[order(match(changes, c(STATUS_SG$ADDED, STATUS_SG$CHANGED, STATUS_SG$REMOVED)))]
+
+  bookmark_modal(
+    title = "Apply subgroup changes?",
+    shiny::div(
+      class = "d-flex flex-wrap align-items-center gap-1",
+      shiny::tags[["span"]](class = "me-1", "Changes:"),
+      lapply(names(changes), function(nm) subgroup_pill(nm, changes[[nm]]))
+    ),
+    url = url,
+    action = "Apply changes"
+  )
+}
+
+#' Modal offering to open a bookmark here or in a new tab
+#'
+#' @param title `[character(1)]` modal title, a question naming the action
+#' @param ... `[shiny.tag]` modal body
+#' @param url `[character(1)]` bookmark URL
+#' @param action `[character(1)]` label of the button that opens `url` here, the verb of `title`
+#' @return `[shiny.tag]` modal dialog
+#' @details A split button: the label opens `url` in this tab, the icon on its right in a new tab. The bookmark opens
+#' from the click handlers, a `window.open()` from a server message is not a user gesture and popup blockers stop it.
+#' `<button>`s and not `<a>`s because Bootstrap 5 cancels the navigation of an `<a data-bs-dismiss>`.
+#' @keywords internal
+bookmark_modal <- function(title, ..., url, action) {
+  open_button <- function(onclick, title, ...) {
+    shiny::tags[["button"]](
+      type = "button",
+      `data-bs-dismiss` = "modal",
+      `data-url` = url,
+      onclick = onclick,
+      title = title,
+      ...
+    )
+  }
+
+  new_tab_title <- sprintf("%s in a new tab, this tab stays as it is", action)
+
+  shiny::modalDialog(
+    title = title,
+    ...,
+    footer = shiny::tagList(
+      shiny::modalButton("Cancel"),
+      shiny::div(
+        class = "btn-group",
+        role = "group",
+        `aria-label` = action,
+        open_button(
+          "window.location.assign(this.dataset.url);",
+          sprintf("%s here, this tab reloads", action),
+          class = "btn btn-primary",
+          action
+        ),
+        open_button(
+          "window.open(this.dataset.url, '_blank');",
+          new_tab_title,
+          class = "btn btn-primary px-2",
+          # Divides the two parts, both are the same color
+          style = "border-left-color: rgba(255, 255, 255, 0.5);",
+          `aria-label` = new_tab_title,
+          shiny::icon("arrow-up-right-from-square")
+        )
+      )
+    ),
+    easyClose = TRUE
+  )
 }

@@ -1,10 +1,11 @@
 local({
-  make_odg_rmd <- function(chunk_body, output = "html_document") {
+  # A plain `pdf_document` renders with pdflatex, not with the xelatex of the ODG template
+  make_odg_rmd <- function(chunk_body) {
     paste(
       c(
         "---",
         "title: \"export\"",
-        sprintf("output: %s", output),
+        "output: pdf_document",
         "---",
         "",
         "```{r}",
@@ -40,31 +41,6 @@ local({
 
   stop_if_no_qpdf <- function() stopifnot("qpdf not available" = nzchar(Sys.which("qpdf")))
 
-  test_that("render_odg_document renders HTML, zips it, and never calls pdf_attach_function", {
-    zip_path <- tempfile(fileext = ".zip")
-    on.exit(
-      {
-        if (file.exists(zip_path)) {
-          unlink(zip_path)
-        }
-      },
-      add = TRUE
-    )
-
-    spy <- spy_pdf_attach()
-    wd <- getwd()
-
-    result <- render_odg_document(make_odg_rmd("1 + 1"), dummy_header, spy$fn, zip_path, "my_report")
-
-    expect_identical(as.vector(result), zip_path)
-    expect_identical(getwd(), wd)
-    expect_true(file.exists(zip_path))
-    contents <- utils::unzip(zip_path, list = TRUE)[["Name"]]
-    expect_setequal(contents, c("my_report.Rmd", "my_report.html", "header.tex"))
-    expect_length(attr(result, "error_msg"), 0)
-    expect_length(spy$calls$log, 0)
-  })
-
   test_that("render_odg_document errors when the zip command fails", {
     zip_path <- tempfile(fileext = ".zip")
     withr::local_envvar(R_ZIPCMD = file.path(tempdir(), "no-such-zip"))
@@ -96,7 +72,6 @@ local({
   })
 
   test_that("render_odg_document renders PDF and attaches the source Rmd and session info", {
-    # A plain `pdf_document` renders with pdflatex, not with the xelatex of the ODG template
     stopifnot(
       "pandoc not available" = rmarkdown::pandoc_available(),
       "pdflatex not available" = nzchar(Sys.which("pdflatex"))
@@ -115,7 +90,7 @@ local({
     spy <- spy_pdf_attach()
 
     result <- render_odg_document(
-      make_odg_rmd("1 + 1", output = "pdf_document"),
+      make_odg_rmd("1 + 1"),
       dummy_header,
       spy$fn,
       zip_path,
@@ -206,14 +181,11 @@ local({
       module_name = "Module 1",
       is_first_module_element = TRUE
     )
-    output_format <- ODG$OUTPUT_FORMAT$PDF
     rmd <- build_odg_rmd(
       list(error_element),
-      output_format,
       data_code = "NULL",
-      filtered_data_code = "NULL",
       sections = list(date = "", hardcoded_hash = "", dynamic_hash = "", filter_txt = "", filter_reference = ""),
-      templates = list(header = ODG$TEMPLATES$HEADER[[output_format]], session_info = "", footer = "")
+      templates = list(header = ODG$TEMPLATES$HEADER, session_info = "", footer = "")
     )
     header <- paste(
       readLines(system.file("odg_files/header.tex", package = "dv.manager", mustWork = TRUE), warn = FALSE),
@@ -242,24 +214,20 @@ local({
     msg <- "cannot open C:\\new\\file *bold* _u_ $a^2$ <b> 100% #1 {x} ~y &"
     warning_element <- list(
       id = "mod_1-warn",
-      chunk_label = "mod_1-warn",
-      kind = ODG$ELEMENT_KIND$DEFAULT,
-      code = sprintf("warning(%s)", deparse(msg)),
+      kind = ODG$ELEMENT_KIND$CHUNK,
+      code = sprintf("```{r mod_1-warn}\nwarning(%s)\n```", deparse(msg)),
       label = "Warns",
       module_name = "Module 1",
       is_first_module_element = TRUE
     )
-    output_format <- ODG$OUTPUT_FORMAT$PDF
     rmd <- build_odg_rmd(
       list(warning_element),
-      output_format,
       data_code = "NULL",
-      filtered_data_code = "NULL",
       sections = list(date = "", hardcoded_hash = "", dynamic_hash = "", filter_txt = "", filter_reference = ""),
       templates = list(
-        header = ODG$TEMPLATES$HEADER[[output_format]],
+        header = ODG$TEMPLATES$HEADER,
         session_info = "",
-        footer = ODG$TEMPLATES$FOOTER[[output_format]]
+        footer = ODG$TEMPLATES$FOOTER
       )
     )
     header <- paste(
@@ -281,34 +249,145 @@ local({
     expect_match(pdf_txt, "[WARNING] mod_1-warn", fixed = TRUE)
   })
 
-  test_that("a PDF table with a cut long cell renders when the element id holds LaTeX special characters", {
+  test_that("the PDF filter sections print crafted filter values as text, without running them as LaTeX", {
+    stop_if_cannot_render()
+    stop_if_no_pdftotext()
+
+    zip_path <- tempfile(fileext = ".zip")
+    unzip_dir <- tempfile()
+    secret_file <- tempfile(fileext = ".tex")
+    on.exit(unlink(c(zip_path, unzip_dir, secret_file), recursive = TRUE), add = TRUE)
+    # The file the values try to read into the PDF
+    writeLines("SECRET-FILE-CONTENT", secret_file)
+    input_secret <- sprintf("\\input{%s}", normalizePath(secret_file, winslash = "/"))
+
+    tree_values <- c(
+      # Ends a raw verbatim block, for pandoc and for LaTeX
+      paste0("\\end{verbatim}", input_secret, "\\begin{verbatim}"),
+      # Ends it for pandoc only, then the indented line makes pandoc write an `\end{verbatim}` that ends it for LaTeX
+      paste0("\\end {verbatim}\n\n    x\n\n", input_secret, "\n\n\\begin{verbatim}"),
+      # Closes a `{=latex}` block
+      paste0("y\n```\n\n", input_secret, "\n\n```{=latex}\nz"),
+      "& {x} _%$#~^ `q` \\a"
+    )
+    # More than 5 values go to the filter references, where a value can't hold a blank line (`\texttt` refuses it)
+    reference_values <- c("F", "M", "r1", "r2", "r3", paste0("y\n```\n", input_secret))
+
+    subset_filter <- function(values) {
+      list(
+        kind = "filter",
+        dataset = "adsl",
+        operation = "select_subset",
+        variable = "SEX",
+        values = as.list(values),
+        include_NA = FALSE
+      )
+    }
+    filter_json <- as.character(jsonlite::toJSON(
+      list(
+        dataset_list_name = "DL",
+        filters = list(
+          datasets_filter = list(children = list()),
+          subject_filter = list(
+            children = list(list(
+              kind = "row_operation",
+              operation = "and",
+              children = list(
+                # No subject has these values, `not` keeps them all
+                list(kind = "row_operation", operation = "not", children = list(subset_filter(tree_values))),
+                subset_filter(reference_values)
+              )
+            ))
+          )
+        )
+      ),
+      auto_unbox = TRUE
+    ))
+    data_code <- build_odg_data_code(
+      load_fn = function() list(adsl = data.frame(USUBJID = c("S1", "S2"), SEX = c("F", "M"))),
+      dataset_list_name = "DL",
+      subject_filter_dataset_name = "adsl",
+      filter_key_var = "USUBJID",
+      subgroups = list(),
+      incorrect_subgroups = character(0),
+      filter_json = filter_json
+    )
+    rmd <- build_odg_rmd(
+      list(),
+      data_code = data_code,
+      sections = list(
+        date = "",
+        hardcoded_hash = "",
+        dynamic_hash = "",
+        filter_txt = build_filter_txt_section(),
+        filter_reference = build_filter_reference_section()
+      ),
+      templates = list(header = ODG$TEMPLATES$HEADER, session_info = "", footer = ODG$TEMPLATES$FOOTER)
+    )
+    header <- paste(
+      readLines(system.file("odg_files/header.tex", package = "dv.manager", mustWork = TRUE), warn = FALSE),
+      collapse = "\n"
+    )
+
+    result <- render_odg_document(rmd, header, function(pdf, attachment) invisible(NULL), zip_path, "odg")
+    expect_identical(attr(result, "error_msg"), character(0))
+
+    utils::unzip(zip_path, exdir = unzip_dir)
+    txt_file <- file.path(unzip_dir, "odg.txt")
+    system2("pdftotext", c("-raw", shQuote(file.path(unzip_dir, "odg.pdf")), shQuote(txt_file)))
+    # Line breaks and indentation are not compared
+    squish <- function(x) gsub("\\s+", " ", paste(x, collapse = " "))
+    pdf_txt <- squish(readLines(txt_file, warn = FALSE))
+    expect_false(grepl("SECRET-FILE-CONTENT", pdf_txt, fixed = TRUE))
+    # The filter description prints backslashes as slashes, and says so
+    expect_match(pdf_txt, "Note: backslashes (\\) in the filter description are printed as slashes (/).", fixed = TRUE)
+    for (value in tree_values) {
+      expect_match(pdf_txt, squish(gsub("\\", "/", value, fixed = TRUE)), fixed = TRUE)
+    }
+    # The filter references print it as is
+    expect_match(pdf_txt, squish(reference_values[[6]]), fixed = TRUE)
+  })
+
+  # A chunk printing a table as dv.manager used to place it: in a wide page
+  table_chunk <- function(label, code) {
+    paste_with_blank_lines(
+      paste0("\\beginwidepage{", utils_latex_tables$USE_TABLE_ESTIMATION_WIDTH, "}"),
+      "\\begingroup",
+      "\\wptabfont",
+      paste0("```{r ", label, "}\n", code, "\n```"),
+      "\\endgroup",
+      "\\stopwidepage"
+    )
+  }
+
+  test_that("a PDF table chunk with a cut long cell renders and links the cell to its note", {
     stop_if_cannot_render()
 
     zip_path <- tempfile(fileext = ".zip")
     on.exit(unlink(zip_path), add = TRUE)
 
-    # The id prefixes the link targets of cut cells: `%` ends the line, `#` is a macro parameter, `(` ends a PDF string
-    id <- "mod%1-t#b(l)"
+    # The long cell id prefixes the link targets of cut cells, the module passes its chunk label
     table_element <- list(
-      id = id,
-      chunk_label = gsub("[^A-Za-z0-9_-]", "_", id), # as app_server_() sets it
+      id = "mod_1-tbl",
+      kind = ODG$ELEMENT_KIND$CHUNK,
+      code = table_chunk(
+        "mod_1-tbl",
+        paste0(
+          "dv.manager::utils_latex_tables$gt_latex_table(",
+          "data.frame(txt = strrep(\"long text \", 25)), long_cell_id = \"mod_1-tbl\")"
+        )
+      ),
       label = "Long cells",
       module_name = "Module 1",
-      is_first_module_element = TRUE,
-      codegen = list(pdf = shinymeta::metaReactive(data.frame(txt = strrep("long text ", 25)), varname = "long_src"))
+      is_first_module_element = TRUE
     )
-    output_format <- ODG$OUTPUT_FORMAT$PDF
-    get_code_in_context <- function(x) paste(as.character(shinymeta::expandChain(x)), collapse = "\n")
-    elements <- shiny::isolate(preprocess_odg_elements(list(table_element), output_format, get_code_in_context))
-    expect_identical(elements[[1]][["kind"]], ODG$ELEMENT_KIND$TABLE)
+    elements <- list(table_element)
 
     rmd <- build_odg_rmd(
       elements,
-      output_format,
       data_code = "NULL",
-      filtered_data_code = "NULL",
       sections = list(date = "", hardcoded_hash = "", dynamic_hash = "", filter_txt = "", filter_reference = ""),
-      templates = list(header = ODG$TEMPLATES$HEADER[[output_format]], session_info = "", footer = "")
+      templates = list(header = ODG$TEMPLATES$HEADER, session_info = "", footer = "")
     )
     header <- paste(
       readLines(system.file("odg_files/header.tex", package = "dv.manager", mustWork = TRUE), warn = FALSE),
@@ -322,11 +401,11 @@ local({
     utils::unzip(zip_path, exdir = unzip_dir)
     expect_true(file.exists(file.path(unzip_dir, "odg.pdf")))
     tex <- paste(readLines(file.path(unzip_dir, "odg.tex"), warn = FALSE), collapse = "\n")
-    expect_match(tex, "\\longcellanchor{mod_1-t_b_l_-cell-1}", fixed = TRUE)
-    expect_match(tex, "\\longcellmark{mod_1-t_b_l_-note-1}", fixed = TRUE)
+    expect_match(tex, "\\longcellanchor{mod_1-tbl-cell-1}", fixed = TRUE)
+    expect_match(tex, "\\longcellmark{mod_1-tbl-note-1}", fixed = TRUE)
   })
 
-  test_that("a PDF table element from a gt_tbl with default options renders as a longtable", {
+  test_that("a PDF table chunk from a gt_tbl renders as a longtable with repeated headers", {
     stop_if_cannot_render()
 
     zip_path <- tempfile(fileext = ".zip")
@@ -342,23 +421,28 @@ local({
     # gt's default as_latex() output is a `table`/`tabular*`, where the `\endhead` added for repeated headers is undefined
     gt_element <- list(
       id = "mod_1-gt",
+      kind = ODG$ELEMENT_KIND$CHUNK,
+      code = table_chunk(
+        "mod_1-gt",
+        paste(
+          "gt::gt(data.frame(a = 1:2, b = c(\"x\", \"y\"))) |>",
+          "  gt::tab_options(latex.use_longtable = TRUE) |>",
+          "  gt::as_latex() |>",
+          "  dv.manager::utils_latex_tables$latex_header_repeat()",
+          sep = "\n"
+        )
+      ),
       label = "Gt table",
       module_name = "Module 1",
-      is_first_module_element = TRUE,
-      codegen = list(pdf = shinymeta::metaReactive(gt::gt(data.frame(a = 1:2, b = c("x", "y"))), varname = "gt_src"))
+      is_first_module_element = TRUE
     )
-    output_format <- ODG$OUTPUT_FORMAT$PDF
-    get_code_in_context <- function(x) paste(as.character(shinymeta::expandChain(x)), collapse = "\n")
-    elements <- shiny::isolate(preprocess_odg_elements(list(gt_element), output_format, get_code_in_context))
-    expect_identical(elements[[1]][["kind"]], ODG$ELEMENT_KIND$TABLE)
+    elements <- list(gt_element)
 
     rmd <- build_odg_rmd(
       elements,
-      output_format,
       data_code = "NULL",
-      filtered_data_code = "NULL",
       sections = list(date = "", hardcoded_hash = "", dynamic_hash = "", filter_txt = "", filter_reference = ""),
-      templates = list(header = ODG$TEMPLATES$HEADER[[output_format]], session_info = "", footer = "")
+      templates = list(header = ODG$TEMPLATES$HEADER, session_info = "", footer = "")
     )
     header <- paste(
       readLines(system.file("odg_files/header.tex", package = "dv.manager", mustWork = TRUE), warn = FALSE),

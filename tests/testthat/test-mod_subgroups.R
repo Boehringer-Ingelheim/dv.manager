@@ -31,12 +31,13 @@ local({
     )
     args <- list(
       id = "sg",
-      selected_dataset_list = shiny::reactive(dataset_list),
+      dataset_list = dataset_list,
+      subgroups = existing_subgroups,
+      incorrect_subgroups = character(0),
       subject_filter_dataset_name = "adsl",
       filter_key_var = "USUBJID"
     )
     shiny::testServer(mod_subgroup_server, args = args, {
-      subgroups(existing_subgroups)
       session$setInputs(
         `filter-filter_state_json_input` = subgroup_filter_json,
         subgroup_cat_num = "2",
@@ -46,7 +47,7 @@ local({
         label_others = "other"
       )
       session$setInputs(add_subgroup = 1)
-      out$subgroups <- names(subgroups())
+      out$subgroups <- names(draft_subgroups())
     })
     as.list(out)
   }
@@ -75,10 +76,11 @@ local({
     "a subgroup that cannot be applied is refused with its own error" |>
       vdoc[["add_spec"]](specs$SUBGROUPS$SUBGROUP_CREATION),
     {
+      # The filter of the new subgroup is on a variable the data does not have
       res <- add_subgroup(list(old = two_category_subgroup("AGE")), range_json("MISSING", 0, 30))
       expect_identical(res[["subgroups"]], "old")
       expect_length(res[["notifications"]], 1)
-      expect_match(res[["notifications"]], "Skipping subgroup: `new`", fixed = TRUE)
+      expect_match(res[["notifications"]], "does not contain col `MISSING`", fixed = TRUE)
     }
   )
 
@@ -89,6 +91,72 @@ local({
       res <- add_subgroup(list(), subgroup_filter_json = "")
       expect_length(res[["subgroups"]], 0)
       expect_identical(res[["notifications"]], "Filter is not ready")
+    }
+  )
+
+  test_that(
+    "the warnings of a bookmarked subgroup filter that cannot be loaded name the subgroup filter's id" |>
+      vdoc[["add_spec"]](specs$SUBGROUPS$SUBGROUP_CREATION),
+    {
+      notifications <- character(0)
+      testthat::local_mocked_bindings(
+        showNotification = function(ui, ...) notifications <<- c(notifications, format(ui)),
+        .package = "shiny"
+      )
+      bad_state <- range_json("MISSING", 0, 30)
+      # Not `restored_session()`, which namespaces the ids under the root session, unlike a module under `testServer()`
+      bookmark <- list(
+        `sg-filter-filter_state_json_input` = bad_state,
+        `sg-filter-saved_filter_state_json_msg_input` = list(old = bad_state)
+      )
+      session <- shiny::MockShinySession$new()
+      session$restoreContext <- list(asList = function() list(input = bookmark, values = list()))
+      args <- list(
+        id = "sg",
+        dataset_list = dataset_list,
+        subgroups = list(),
+        incorrect_subgroups = character(0),
+        subject_filter_dataset_name = "adsl",
+        filter_key_var = "USUBJID"
+      )
+      shiny::testServer(mod_subgroup_server, args = args, session = session, {})
+      expect_length(notifications, 1)
+      expect_match(notifications, "[sg-filter] The bookmarked filter was not loaded.", fixed = TRUE)
+      # Saved filters that do not apply are kept, the filter shows them disabled
+      expect_no_match(notifications, "`old`", fixed = TRUE)
+    }
+  )
+
+  test_that(
+    "the ODG document applies the subgroups the app applied, and leaves out with a warning those it could not" |>
+      vdoc[["add_spec"]](specs$SUBGROUPS$SUBGROUP_BOOKMARKABLE),
+    {
+      apply_in_document <- function(subgroups, incorrect_subgroups, data = dataset_list) {
+        odg_apply_subgroups(data, "adsl", "USUBJID", subgroups, incorrect_subgroups)
+      }
+
+      # Skipped in the app: left out with a warning
+      subgroups <- list(young = two_category_subgroup("AGE"), lost = two_category_subgroup("MISSING"))
+      expect_warning(
+        res <- apply_in_document(subgroups, incorrect_subgroups = "lost"),
+        "Subgroup `lost` is left out, as the app could not apply it",
+        fixed = TRUE
+      )
+      expect_true("young" %in% names(res[["adsl"]]))
+      expect_false("lost" %in% names(res[["adsl"]]))
+
+      # Skipped in the app, applicable to the data of the document: still left out, the data must match the app
+      subgroups <- list(young = two_category_subgroup("AGE"), lost = two_category_subgroup("AGE"))
+      expect_warning(res <- apply_in_document(subgroups, incorrect_subgroups = "lost"), "`lost` is left out")
+      expect_false("lost" %in% names(res[["adsl"]]))
+
+      # Applied in the app, not applicable to the data of the document: stops
+      data_without_age <- dataset_list
+      data_without_age[["adsl"]][["AGE"]] <- NULL
+      expect_error(
+        apply_in_document(list(young = two_category_subgroup("AGE")), character(0), data = data_without_age),
+        "Subgroups applied in the app cannot be applied"
+      )
     }
   )
 })

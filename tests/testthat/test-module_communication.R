@@ -57,7 +57,6 @@ test_that(
       filter_dataset_name = "a",
       filter_key = "A",
       module_info = module_info,
-      filter_info = list(filter_default_state = NULL),
       enable_subgroup = FALSE
     )
 
@@ -65,7 +64,7 @@ test_that(
       app_server_test(testing_options),
       {
         # Expect warning because no date is provided supressed as it is not interesting
-        session$setInputs(selector = "DS1")
+        session$setInputs(!!ID$DATASET_LIST_SELECTOR := "DS1")
         expect_equal(module_output[["mod_2"]]()(), "1")
       }
     ) |>
@@ -122,7 +121,6 @@ test_that(
       filter_dataset_name = "a",
       filter_key = "A",
       module_info = module_info,
-      filter_info = list(filter_default_state = NULL),
       enable_subgroup = FALSE
     )
 
@@ -130,7 +128,7 @@ test_that(
       app_server_test(testing_options),
       {
         # Expect warning because no date is provided supressed as it is not interesting
-        session$setInputs(selector = "DS1")
+        session$setInputs(!!ID$DATASET_LIST_SELECTOR := "DS1")
         expect_equal(module_output[["mod_2"]](), "1")
       }
     ) |>
@@ -229,7 +227,6 @@ test_that(
       filter_dataset_name = "a",
       filter_key = "A",
       module_info = module_info,
-      filter_info = list(filter_default_state = NULL),
       enable_subgroup = FALSE
     )
 
@@ -237,7 +234,7 @@ test_that(
       app_server_test(testing_options),
       {
         # Expect warning because no date is provided supressed as it is not interesting
-        session$setInputs(selector = "DS1")
+        session$setInputs(!!ID$DATASET_LIST_SELECTOR := "DS1")
         expect_equal(module_output[["mod_2"]]()[["mod_3"]], "1")
         expect_equal(module_output[["mod_2"]]()[["mod_1"]](), "1")
       }

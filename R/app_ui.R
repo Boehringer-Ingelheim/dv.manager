@@ -28,9 +28,6 @@ app_ui <- function(request_id) {
   dataset_lists <- get_config("afmm_static")[["data"]]
   module_info <- get_config("module_info")
   subject_filter_dataset_name <- get_config("filter_dataset_name")
-  filter_info <- get_config("filter_info")
-
-  filter_default_state <- filter_info[["filter_default_state"]]
   enable_subgroup <- get_config("subgroup")[["enable"]]
 
   log_inform(sprintf("Available modules (N): %d", length(module_info[["ui"]])))
@@ -40,15 +37,18 @@ app_ui <- function(request_id) {
     filter_ui <- shiny::tabsetPanel(
       shiny::tabPanel(
         title = "Filter",
-        new_filter_ui(ns(ID$FILTER), subject_filter_dataset_name, state = filter_default_state)
+        new_filter_ui(ns(ID$FILTER), subject_filter_dataset_name)
       ),
       shiny::tabPanel(
         title = "Subgroup",
-        shiny::div(class = "dv_subgroup_menu", mod_subgroup_ui(ns(ID$SUBGROUP), subject_filter_dataset_name))
+        shiny::div(
+          class = "dv_subgroup_menu",
+          mod_subgroup_ui(ns(ID$SUBGROUP), subject_filter_dataset_name, length(dataset_lists) > 0)
+        )
       )
     )
   } else {
-    filter_ui <- new_filter_ui(ns(ID$FILTER), subject_filter_dataset_name, state = filter_default_state)
+    filter_ui <- new_filter_ui(ns(ID$FILTER), subject_filter_dataset_name)
   }
 
   collapsable_ui <-
@@ -59,7 +59,7 @@ app_ui <- function(request_id) {
         shiny::div(
           id = ns("dataset_selector"),
           class = "ps-3 pe-3 pt-3 m-3 bg-light border rounded",
-          shiny::selectInput(ns("selector"), label = NULL, choices = names(dataset_lists)),
+          shiny::selectInput(ns(ID$DATASET_LIST_SELECTOR), label = NULL, choices = names(dataset_lists)),
           style = if (length(dataset_lists) <= 1) "display: none" else NULL
         ),
         filter_ui
@@ -67,7 +67,7 @@ app_ui <- function(request_id) {
     )
 
   odg_button <- local({
-    if (isTRUE(get_config("odg")[["enable"]])) {
+    if (isTRUE(get_config("odg")[["enable"]]) && length(dataset_lists) > 0) {
       shiny::tags[["button"]](
         type = "button",
         class = "btn btn-default navbar-btn",
@@ -77,7 +77,19 @@ app_ui <- function(request_id) {
           "Shiny.setInputValue('%s', '%s', {priority: 'event'})",
           ns(ODG$ID$ODG_CODE_MENU),
           ODG$VAL$ODG_ALL
-        )
+        ),
+        title = "Output Document Generation"
+      )
+    } else if (isTRUE(get_config("odg")[["enable"]]) && length(dataset_lists) == 0) {
+      # Wrapped in a span because disabled sets pointer none and title is not shown
+      shiny::tags[["span"]](
+        shiny::tags[["button"]](
+          type = "button",
+          class = "btn btn-default navbar-btn",
+          disabled = NA,
+          shiny::icon("file-circle-minus")
+        ),
+        title = paste(ODG$MSG$ODG_BUTTON, "(Disabled due to no data)")
       )
     } else {
       NULL

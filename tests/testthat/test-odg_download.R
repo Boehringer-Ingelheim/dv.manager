@@ -2,7 +2,9 @@ local({
   table_module <- list(
     ui = function(module_id) NULL,
     server = function(afmm) {
-      tbl <- sm_mr(..(afmm[["filtered_dataset_list"]]())[["adsl"]], varname = "tbl")
+      tbl <- function(header) {
+        paste0(header, "```{r mod1-tbl}\n", afmm[["odg"]][["id"]][["FILTERED_DATASET_LIST"]], "[[\"adsl\"]]\n```")
+      }
       list(to_odg = list(tbl = list(label = "Table", codegen = list(pdf = tbl))))
     },
     module_id = "mod1"
@@ -17,7 +19,6 @@ local({
       filter_dataset_name = "adsl",
       module_info = module_info,
       filter_key = "USUBJID",
-      filter_info = list(filter_default_state = NULL),
       enable_subgroup = FALSE,
       enable_odg = TRUE
     )
@@ -63,7 +64,7 @@ local({
     for (case in names(load_fns)) {
       spy <- local_ui_spy()
       shiny::testServer(app_server_test(odg_options(load_fns[[case]])), {
-        session$setInputs(selector = "D1")
+        session$setInputs(!!ID$DATASET_LIST_SELECTOR := "D1")
         session$setInputs(`filter-filter_state_json_input` = filter_json("AGE"))
         session$setInputs(odg_code_menu = ODG$VAL$ODG_ALL)
       })
@@ -73,7 +74,7 @@ local({
 
     spy <- local_ui_spy()
     shiny::testServer(app_server_test(odg_options(valid_load_fn)), {
-      session$setInputs(selector = "D1")
+      session$setInputs(!!ID$DATASET_LIST_SELECTOR := "D1")
       session$setInputs(`filter-filter_state_json_input` = filter_json("AGE"))
       session$setInputs(odg_code_menu = ODG$VAL$ODG_ALL)
     })
@@ -85,21 +86,40 @@ local({
     # The menu refuses an invalid load_fn, the download handler must not rely on it
     spy <- local_ui_spy()
     shiny::testServer(app_server_test(odg_options("not a function")), {
-      session$setInputs(selector = "D1")
+      session$setInputs(!!ID$DATASET_LIST_SELECTOR := "D1")
       session$setInputs(`filter-filter_state_json_input` = filter_json("AGE"))
-      session$setInputs(output_format = ODG$OUTPUT_FORMAT$PDF, odg_file_name = "report")
+      session$setInputs(odg_file_name = "report")
       expect_error(output[[ODG$ID$ODG_CODE]])
     })
     expect_identical(spy$notifications, ODG$MSG$GENERATION_FAILED)
 
-    # A filter that cannot be applied ends the code expansion with a silent error
+    # A filter that cannot be applied ends the generation with a silent error
     spy <- local_ui_spy()
     shiny::testServer(app_server_test(odg_options(valid_load_fn)), {
-      session$setInputs(selector = "D1")
+      session$setInputs(!!ID$DATASET_LIST_SELECTOR := "D1")
       session$setInputs(`filter-filter_state_json_input` = filter_json("MISSING"))
-      session$setInputs(output_format = ODG$OUTPUT_FORMAT$PDF, odg_file_name = "report")
+      session$setInputs(odg_file_name = "report")
       expect_error(output[[ODG$ID$ODG_CODE]])
     })
     expect_identical(spy$notifications[[length(spy$notifications)]], ODG$MSG$GENERATION_FAILED)
+  })
+
+  test_that("an ill-formed ODG element warns when the session starts, and the app keeps running", {
+    # `codegen` given as a bare function, without `list(pdf = )`
+    ill_formed_module <- table_module
+    ill_formed_module[["server"]] <- function(afmm) {
+      list(to_odg = list(tbl = list(label = "Table", codegen = function(header) "chunk body")))
+    }
+    opts <- odg_options(valid_load_fn)
+    opts[["module_info"]] <- resolve_module_list(list("Table" = ill_formed_module))
+
+    expect_warning(
+      shiny::testServer(app_server_test(opts), {
+        session$setInputs(`filter-filter_state_json_input` = filter_json("AGE"))
+        expect_identical(nrow(filtered_dataset_list()[["adsl"]]), 3L)
+      }),
+      "ODG element `mod1-tbl` will show an error in the output document",
+      fixed = TRUE
+    )
   })
 })

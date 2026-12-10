@@ -1935,7 +1935,10 @@ let get_filter_state = function (simple_root_el, dataset_list_name) {
   __time_function_start()
 
   if(simple_root_el[SC.PROPERTY.STATE_OVERRIDE]!== undefined) {
-    return(simple_root_el[SC.PROPERTY.STATE_OVERRIDE]);
+    // We override the dataset name
+    // Otherwise if state override belong to another dataset filter never passes the req in the server
+    // This is temporal until we remove all code belonging to dataset name
+    return { ...simple_root_el[SC.PROPERTY.STATE_OVERRIDE], dataset_list_name: dataset_list_name };    
   }
 
   let subject_div = simple_root_el.querySelector(`${SC.TAG.DATASET_FILTER}${attr_selector(SC.ATTRIBUTE.SUBJECT_FILTER, "true")}`);
@@ -2256,7 +2259,8 @@ let FC = {
   },
   EVENT: {
     NEW_FILTER_VALUE: "new_filter_value",
-    REQUESTED_REDRAW: "requested_redraw"
+    REQUESTED_REDRAW: "requested_redraw",
+    RECEIVED_STATE: "received_state"
   },
   ATTRIBUTE: {
     ROOT: "data-root",
@@ -2285,6 +2289,11 @@ let make_empty_filter = function (dataset_list_name) {
     },
     dataset_list_name: dataset_list_name ?? ""
   });
+}
+
+// A saved state is `{name, state}`, or `{name, json, problems}` if it has problems with the loaded dataset list
+let saved_state_has_problems = function (saved_state) {
+  return saved_state.problems !== undefined;
 }
 
 let get_root_el = function(el) {
@@ -2333,15 +2342,8 @@ let init_filter_property_field = function(el) {
   get_root_el(el)[FC.PROPERTY.FIELD] = {};
 }
 
-const init = function (root_id, filter_state_json, saved_filter_states_json, subject_dataset_name, filter_mode, filter_state_json_input_id, saved_filter_state_json_msg_input_id, filter_mode_input_id, export_button_id, filter_log_input_id) {  
-  let filter_state = JSON.parse(filter_state_json);
-  let saved_filter_states = JSON.parse(saved_filter_states_json);
-
+const init = function (root_id, subject_dataset_name, filter_state_json_input_id, saved_filter_state_json_msg_input_id, filter_mode_input_id, export_button_id, filter_log_input_id) {
   __logger("Filter shiny id: " + root_id);
-  __logger(`Initial filter state:`);
-  __logger(filter_state_json);
-  __logger(`Initial saved states:`);
-  __logger(saved_filter_states);
 
   let root_el = document.getElementById(root_id);
   __logger("root el for " + root_id);
@@ -2352,8 +2354,9 @@ const init = function (root_id, filter_state_json, saved_filter_states_json, sub
   }
 
   init_filter_property_field(root_el);
-  set_filter_property(root_el, FC.PROPERTY.STATE, filter_state);
-  set_filter_property(root_el, FC.PROPERTY.SAVED_STATES, !saved_filter_states ? [] : saved_filter_states);
+  // Empty until the server sends the restored ones in `init_filter_data_and_state`
+  set_filter_property(root_el, FC.PROPERTY.STATE, null);
+  set_filter_property(root_el, FC.PROPERTY.SAVED_STATES, []);
   set_filter_property(root_el, FC.PROPERTY.SUBJECT_DATASET_NAME, subject_dataset_name);
   
   let top_control_container = document.createElement(FC.TAG.TOP_CONTROL_CONTAINER);
@@ -2454,13 +2457,7 @@ const init = function (root_id, filter_state_json, saved_filter_states_json, sub
 
   static_ret[FC.MODE.BLOCKLY] = blockly_static_init(blockly_div, root_id);
   set_filter_property(root_el, FC.PROPERTY.STATIC_RET, static_ret);
- 
-  if (filter_mode !== FC.MODE.SIMPLE && filter_mode !== FC.MODE.BLOCKLY) {
-    console.warn("Unknown filter mode '" + filter_mode + "', falling back to " + FC.MODE.SIMPLE);
-    filter_mode = FC.MODE.SIMPLE;
-  }
-  
-  select.value = filter_mode;
+
   set_filter_property(root_el, FC.PROPERTY.FILTER_MODE, select.value);
 
   let dev_current_filter_div;
@@ -2525,13 +2522,23 @@ const init = function (root_id, filter_state_json, saved_filter_states_json, sub
 
       // the "main action" button
       let button = document.createElement(FC.TAG.SAVED_STATE_BUTTON);
-      button.className = "btn btn-primary";      
+      button.className = "btn btn-primary";
       button.setAttribute(
         FC.ATTRIBUTE.SAVED_FILTER_STATE_NAME,
         saved_states[i].name
       );
       button.style.whiteSpace = "normal";
       button.style.minWidth = "0";
+      // It cannot be loaded, the click handler ignores it. Inline styles, as `.btn:hover` would win over a stylesheet
+      if (saved_state_has_problems(saved_states[i])) {
+        button.setAttribute("aria-disabled", "true");
+        button.title = "It does not apply to this dataset list. " + saved_states[i].problems;
+        button.style.backgroundColor = "#6c757d";
+        button.style.borderColor = "#6c757d";
+        button.style.color = "#fff";
+        button.style.opacity = "0.65";
+        button.style.cursor = "not-allowed";
+      }
 
       let button_span = document.createElement("span");
       button_span.textContent = saved_states[i].name;
@@ -2556,9 +2563,14 @@ const init = function (root_id, filter_state_json, saved_filter_states_json, sub
     }
   };
 
-  let send_saved_states = function(saved_states) {    
-    __logger(`Sending saved states: ${JSON.stringify(saved_states)} to ${saved_filter_state_json_msg_input_id}`);
-    Shiny.setInputValue(saved_filter_state_json_msg_input_id, JSON.stringify(saved_states), { priority: 'event' });
+  // {name1: "<filter state 1 JSON>", ...}: the server checks each state, and bookmarks it, as the filter wrote it
+  let send_saved_states = function(saved_states) {
+    let named_json_states = Object.fromEntries(saved_states.map(obj => [
+      obj.name,
+      saved_state_has_problems(obj) ? obj.json : JSON.stringify(obj.state)
+    ]));
+    __logger(`Sending saved states: ${JSON.stringify(named_json_states)} to ${saved_filter_state_json_msg_input_id}`);
+    Shiny.setInputValue(saved_filter_state_json_msg_input_id, named_json_states, { priority: 'event' });
   };
 
   save_button.addEventListener("click",  function(){    
@@ -2572,7 +2584,13 @@ const init = function (root_id, filter_state_json, saved_filter_states_json, sub
       name: state_name,
       state: get_filter_property(root_el, FC.PROPERTY.STATE)
     };
-    saved_states.push(to_be_saved_state);
+    // Names are the keys `send_saved_states()` sends, saving under a used name replaces that state
+    let same_name_idx = saved_states.findIndex(obj => obj.name === state_name);
+    if (same_name_idx === -1) {
+      saved_states.push(to_be_saved_state);
+    } else {
+      saved_states[same_name_idx] = to_be_saved_state;
+    }
     set_filter_property(root_el, FC.PROPERTY.SAVED_STATES, saved_states);
 
     render_saved_states(saved_states);
@@ -2589,8 +2607,10 @@ const init = function (root_id, filter_state_json, saved_filter_states_json, sub
       if(!new_state) {
         throw new Error(`Could not find saved state ${state_name}`);
       }
-      set_filter_property(root_el, FC.PROPERTY.STATE, new_state.state);
-      root_el.dispatchEvent(new Event(FC.EVENT.REQUESTED_REDRAW, { bubbles: true })); // Trigger filter redraw after cleaning filters
+      if (!saved_state_has_problems(new_state)) {
+        set_filter_property(root_el, FC.PROPERTY.STATE, new_state.state);
+        root_el.dispatchEvent(new Event(FC.EVENT.REQUESTED_REDRAW, { bubbles: true })); // Trigger filter redraw after cleaning filters
+      }
     };
 
     let remove_saved_button = event.target.closest(FC.TAG.REMOVED_SAVED_STATE_BUTTON);
@@ -2605,13 +2625,16 @@ const init = function (root_id, filter_state_json, saved_filter_states_json, sub
     };
   });
 
-  // First call with no event on init.
-  render_saved_states(get_filter_property(root_el, FC.PROPERTY.SAVED_STATES));
-
-  Shiny.initializedPromise.then(() => { // Otherwise Shiny is not ready to send input values
-    send_saved_states(get_filter_property(root_el, FC.PROPERTY.SAVED_STATES));
+  // `init_filter_data_and_state` has set the restored mode and saved states
+  root_el.addEventListener(FC.EVENT.RECEIVED_STATE, function(){
+    select.value = get_filter_property(root_el, FC.PROPERTY.FILTER_MODE);
+    // Setting `select.value` fires no `change` send the mode back so the next bookmark will keep it
+    Shiny.setInputValue(filter_mode_input_id, select.value, { priority: 'event' });
+    let saved_states = get_filter_property(root_el, FC.PROPERTY.SAVED_STATES);
+    render_saved_states(saved_states);
+    send_saved_states(saved_states);
   });
-  
+
 };
 
 let baked_update_filter_result_handler = function (msg) {
@@ -2653,17 +2676,39 @@ let baked_show_hide_dataset_filters_handlers = function (msg) {
   show_hide_dataset_filters_handler(msg, root_el);
 };
 
-let baked_init_filter_handler = function(msg) {            
+let baked_init_filter_data_and_state_handler = function(msg) {
   let root_el = get_root_el_by_id(msg.id);
   if (!root_el) {
     console.error("Root el: " + msg.id + " not found");
     return;
-  }  
+  }
     let dataset_lists_filter_data = deserialize_b64_filter_data(msg.dataset_lists_filter_data);
     set_filter_property(root_el, FC.PROPERTY.DATA, dataset_lists_filter_data);
     set_filter_property(root_el, FC.PROPERTY.DATASET_LIST_NAME, msg.dataset_list_name);
     set_filter_property(root_el, FC.PROPERTY.SKIP_DATASET_FILTERS, msg.skip_dataset_filters);
-    
+
+    __logger(`Initial filter state:`);
+    __logger(msg.state);
+    __logger(`Initial saved states:`);
+    __logger(msg.saved_states);
+    // Named as `send_saved_states()` sends them. Those with problems with the dataset list keep their JSON unparsed,
+    // as received, and their problems
+    let saved_state_problems = new Map(Object.entries(msg.saved_state_problems ?? {}));
+    let saved_filter_states = Object.entries(msg.saved_states).map(([name, state]) =>
+      saved_state_problems.has(name) ?
+        {name: name, json: state, problems: saved_state_problems.get(name)} :
+        {name: name, state: JSON.parse(state)}
+    );
+    let received_filter_mode = msg.filter_mode;
+    if (received_filter_mode !== FC.MODE.SIMPLE && received_filter_mode !== FC.MODE.BLOCKLY) {
+      console.warn("Unknown filter mode '" + received_filter_mode + "', falling back to " + FC.MODE.SIMPLE);
+      received_filter_mode = FC.MODE.SIMPLE;
+    }
+    set_filter_property(root_el, FC.PROPERTY.STATE, JSON.parse(msg.state));
+    set_filter_property(root_el, FC.PROPERTY.SAVED_STATES, saved_filter_states);
+    set_filter_property(root_el, FC.PROPERTY.FILTER_MODE, received_filter_mode);
+    root_el.dispatchEvent(new Event(FC.EVENT.RECEIVED_STATE, { bubbles: true }));
+
     let dataset_list_data = dataset_lists_filter_data;    
     let dataset_list_name = msg.dataset_list_name;
     let subject_filter_dataset_name = get_filter_property(root_el, FC.PROPERTY.SUBJECT_DATASET_NAME);
@@ -2697,7 +2742,7 @@ let register_shiny_handlers = function () {
   Shiny.addCustomMessageHandler("update_data", update_data);
   Shiny.addCustomMessageHandler("request_dataset_filter_state", request_dataset_filter_state);
   Shiny.addCustomMessageHandler("show_hide_dataset_filters", baked_show_hide_dataset_filters_handlers);
-  Shiny.addCustomMessageHandler("init_filter", baked_init_filter_handler);
+  Shiny.addCustomMessageHandler("init_filter_data_and_state", baked_init_filter_data_and_state_handler);
 };
 
 register_shiny_handlers();

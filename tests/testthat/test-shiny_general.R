@@ -103,6 +103,8 @@ local({
 
   root_app <- start_app_driver(app_expr)
   if (is.null(root_app)) {
+    # `start_app_driver()` starts no app when the shiny tests are skipped
+    skip_if_not_running_shiny_tests()
     stop("App could not be initialized")
   }
 
@@ -195,13 +197,34 @@ local({
       current_name <- attr(unfiltered_dataset_list, "dataset_list_name")
       expect_identical(current_name, names(dataset_lists)[[1]])
 
-      app$set_inputs(selector = names(dataset_lists)[[2]])
+      # Picking another dataset list offers a bookmark of the app with it, this session keeps its dataset list
+      app$set_inputs(!!ID$DATASET_LIST_SELECTOR := names(dataset_lists)[[2]])
       app$wait_for_idle()
-      unfiltered_dataset_list <- shiny::isolate(app$get_values(export = "afmm-afmm")[["export"]][["afmm-afmm"]][[
-        "unfiltered_dataset_list"
-      ]]())
-      current_name <- attr(unfiltered_dataset_list, "dataset_list_name")
-      expect_identical(current_name, names(dataset_lists)[[2]])
+      switched_app <- ..open_bookmark_dialog(app)
+      on.exit(switched_app$stop(), add = TRUE)
+      loaded_name <- function(app) {
+        afmm <- app$get_values(export = "afmm-afmm")[["export"]][["afmm-afmm"]]
+        attr(shiny::isolate(afmm[["unfiltered_dataset_list"]]()), "dataset_list_name")
+      }
+      expect_identical(loaded_name(switched_app), names(dataset_lists)[[2]])
+      expect_identical(loaded_name(app), names(dataset_lists)[[1]])
+    }
+  )
+
+  test_that(
+    "a bookmark of a dataset list the app does not have loads the first dataset list" |>
+      vdoc[["add_spec"]](c(specs$DATASETS$DATASET_LIST_SELECTION_BOOKMARKABLE)),
+    {
+      skip_if_not_running_shiny_tests()
+
+      url <- paste0(root_app$get_url(), "?_inputs_&", ID$DATASET_LIST_SELECTOR, "=%22not_a_dataset_list%22")
+      app <- shinytest2::AppDriver$new(url)
+      on.exit(app$stop(), add = TRUE)
+      app$wait_for_idle()
+
+      afmm <- app$get_values(export = "afmm-afmm")[["export"]][["afmm-afmm"]]
+      loaded_name <- attr(shiny::isolate(afmm[["unfiltered_dataset_list"]]()), "dataset_list_name")
+      expect_identical(loaded_name, names(dataset_lists)[[1]])
     }
   )
 
@@ -223,7 +246,7 @@ local({
       app <- shinytest2::AppDriver$new(root_app$get_url())
 
       selected_dataset <- names(args[["data"]])[[2]]
-      app$set_inputs(selector = selected_dataset)
+      app$set_inputs(!!ID$DATASET_LIST_SELECTOR := selected_dataset)
       ..switch_to_module("afmm2", app)
       app_input_values <- app$get_values()[["input"]]
 
@@ -374,7 +397,7 @@ local({
       exported_values <- app$get_values(export = "afmm-afmm")[["export"]][["afmm-afmm"]]
       filtered_dataset_list_dsl1 <- shiny::isolate(exported_values[["filtered_dataset_list"]]())
 
-      app$set_inputs(selector = names(dataset_lists)[[2]])
+      app$set_inputs(!!ID$DATASET_LIST_SELECTOR := names(dataset_lists)[[2]])
       app$wait_for_idle()
 
       exported_values <- app$get_values(export = "afmm-afmm")[["export"]][["afmm-afmm"]]

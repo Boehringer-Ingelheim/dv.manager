@@ -1,5 +1,4 @@
 toJSON <- function(x) unclass(jsonlite::toJSON(x))
-fromJSON <- function(x) jsonlite::fromJSON(x, simplifyVector = TRUE, simplifyDataFrame = FALSE)
 as_scalar <- jsonlite::unbox
 serialize_filter_data_to_client_bin64 <- function(x) {
   fd <- get_filter_data_dataset_lists(x)
@@ -9,7 +8,10 @@ serialize_filter_data_to_client_bin64 <- function(x) {
   ..t$add_period("jsonlite::base64_enc(bin)", FALSE)
   enc
 }
-deserialize_filter_state_from_client <- fromJSON
+
+deserialize_filter_state_from_client <- function(x) {
+  jsonlite::parse_json(x, simplifyVector = TRUE, simplifyDataFrame = FALSE)
+}
 
 FC <- poc(
   KIND = poc(
@@ -89,13 +91,148 @@ FC <- poc(
 )
 
 
+#' Kind of filter the filter offers for a column
+#'
+#' @param x `[vector]` Column.
+#' @return `[character(1)]` One of `FC$KIND`.
+#' @details Logical columns are categorical. A classed numeric for which `is.numeric()` is `FALSE` (`difftime`) and
+#'   `POSIXlt` are unknown.
+#' @keywords internal
+#' @noRd
+get_filter_kind <- function(x) {
+  if (is.character(x) || is.factor(x) || is.logical(x)) {
+    FC$KIND$CATEGORICAL
+  } else if (is.numeric(x)) {
+    FC$KIND$NUMERICAL
+  } else if (inherits(x, "POSIXct") || inherits(x, "Date")) {
+    FC$KIND$DATE
+  } else {
+    FC$KIND$UNKNOWN
+  }
+}
+
+#' Assert that a filtered column is of the kind its filter operation needs
+#'
+#' @param x `[vector]` Column.
+#' @param kind `[character(1)]` One of `FC$KIND`.
+#' @param dataset_name,variable `[character(1)]` Dataset and column, for the message.
+#' @keywords internal
+#' @noRd
+assert_filter_kind <- function(x, kind, dataset_name, variable) {
+  assert(
+    get_filter_kind(x) == kind,
+    sprintf(
+      "data[['%s']] col `%s` is not a %s column, it is of class `%s`",
+      dataset_name,
+      variable,
+      kind,
+      class(x)[[1]]
+    )
+  )
+}
+
+get_single_filter_data_operations <- local({
+  operations <- list()
+
+  FDF <- FC$FDF
+  K <- FC$KIND
+  operations[[K$CATEGORICAL]] <- function(var, var_name) {
+    # Logical is treated as a factor in the client
+    if (is.logical(var)) {
+      var <- factor(var)
+    }
+
+    l <- vector(mode = "list", length = 7)
+    l[[FDF$NAME]] <- var_name
+    l[[FDF$LABEL]] <- attr(var, "label") %||% l[[FDF$NAME]] # FIXME: This is done to maintain the same behavior as jsonlite. Should be reviewed with the js code that uses labels
+    l[[FDF$CLASS]] <- class(var)[[1]]
+    l[[FDF$KIND]] <- K$CATEGORICAL
+
+    if (is.character(var)) {
+      var <- factor(var)
+    }
+    C <- count_factor_C(var)
+    l[[FDF$NA_COUNT]] <- C[[1]]
+
+    if (length(C) > 1) {
+      C <- C[2:length(C)]
+      names(C) <- levels(var)
+      C <- sort(C, decreasing = TRUE)
+      l[[FDF$COUNT]] <- unname(C)
+      l[[FDF$VALUE]] <- names(C)
+    } else {
+      l[[FDF$COUNT]] <- integer(0)
+      l[[FDF$VALUE]] <- character(0)
+    }
+    return(l)
+  }
+
+  operations[[K$NUMERICAL]] <- function(var, var_name) {
+    l <- vector(mode = "list", length = 8)
+    l[[FDF$NAME]] <- var_name
+    l[[FDF$LABEL]] <- attr(var, "label") %||% l[[FDF$NAME]] # FIXME: This is done to maintain the same behavior as jsonlite. Should be reviewed with the js code that uses labels
+    l[[FDF$CLASS]] <- class(var)[[1]]
+
+    var <- as.numeric(var)
+    max_min_na <- max_min_count_na_C(var)
+    l[[FDF$KIND]] <- K$NUMERICAL
+    l[[FDF$NA_COUNT]] <- max_min_na[[3]]
+
+    l[[FDF$MIN]] <- max_min_na[[2]]
+    l[[FDF$MAX]] <- max_min_na[[1]]
+
+    if (length(var) > 0 && has_finite_C(var) && l[[FDF$NA_COUNT]] != length(var)) {
+      hist_info <- graphics::hist(var, plot = FALSE)
+    } else {
+      hist_info <- list(density = numeric(0))
+    }
+
+    l[[FDF$DENSITY]] <- hist_info[["density"]]
+    return(l)
+  }
+
+  operations[[K$DATE]] <- function(var, var_name) {
+    l <- vector(mode = "list", length = 7)
+    l[[FDF$NAME]] <- var_name
+    l[[FDF$LABEL]] <- attr(var, "label") %||% l[[FDF$NAME]] # FIXME: This is done to maintain the same behavior as jsonlite. Should be reviewed with the js code that uses labels
+    l[[FDF$CLASS]] <- class(var)[[1]]
+
+    if (inherits(var, "POSIXct")) {
+      var <- as.Date(var)
+    }
+
+    var <- as.numeric(var)
+    inf_date <- Inf
+    minus_inf_date <- -Inf
+
+    l[[FDF$KIND]] <- K$DATE
+    l[[FDF$NA_COUNT]] <- sum(is.na(var))
+    na_clean_var <- var[!is.na(var)]
+
+    l[[FDF$MIN]] <- min(inf_date, na_clean_var, na.rm = TRUE)
+    l[[FDF$MAX]] <- max(minus_inf_date, na_clean_var, na.rm = TRUE)
+    return(l)
+  }
+  operations[[K$UNKNOWN]] <- function(var, var_name) {
+    l <- vector(mode = "list", length = 5)
+    l[[FDF$NAME]] <- var_name
+    l[[FDF$LABEL]] <- attr(var, "label") %||% l[[FDF$NAME]] # FIXME: This is done to maintain the same behavior as jsonlite. Should be reviewed with the js code that uses labels
+    l[[FDF$CLASS]] <- class(var)[[1]]
+
+    l[[FDF$KIND]] <- K$UNKNOWN
+    l[[FDF$NA_COUNT]] <- NA_integer_
+    return(l)
+  }
+
+  operations
+})
+
 get_single_filter_data <- function(dataset) {
   nm_var <- names(dataset)
   n_var <- length(nm_var)
   res <- vector(mode = "list", length = n_var)
 
   FDF <- FC$FDF
-  K <- FC$KIND
 
   used_precomputed <- character(length(n_var))
   n_used_precomputed <- 0
@@ -120,84 +257,9 @@ get_single_filter_data <- function(dataset) {
       not_used_precomputed[[n_not_used_precomputed]] <- nm_var[[idx]]
 
       var <- dataset[[idx]]
-      # Logical is treated as a factor in the client
-      if (is.logical(var)) {
-        var <- factor(var)
-      }
+      kind <- get_filter_kind(var)
 
-      if (is.character(var) || is.factor(var)) {
-        l <- vector(mode = "list", length = 7)
-        l[[FDF$NAME]] <- nm_var[[idx]]
-        l[[FDF$LABEL]] <- attr(var, "label") %||% l[[FDF$NAME]] # FIXME: This is done to maintain the same behavior as jsonlite. Should be reviewed with the js code that uses labels
-        l[[FDF$CLASS]] <- class(var)[[1]]
-        l[[FDF$KIND]] <- K$CATEGORICAL
-
-        if (is.character(var)) {
-          var <- factor(var)
-        }
-        C <- count_factor_C(var)
-        l[[FDF$NA_COUNT]] <- C[[1]]
-
-        if (length(C) > 1) {
-          C <- C[2:length(C)]
-          names(C) <- levels(var)
-          C <- sort(C, decreasing = TRUE)
-          l[[FDF$COUNT]] <- unname(C)
-          l[[FDF$VALUE]] <- names(C)
-        } else {
-          l[[FDF$COUNT]] <- integer(0)
-          l[[FDF$VALUE]] <- character(0)
-        }
-      } else if (is.numeric(var)) {
-        l <- vector(mode = "list", length = 8)
-        l[[FDF$NAME]] <- nm_var[[idx]]
-        l[[FDF$LABEL]] <- attr(var, "label") %||% l[[FDF$NAME]] # FIXME: This is done to maintain the same behavior as jsonlite. Should be reviewed with the js code that uses labels
-        l[[FDF$CLASS]] <- class(var)[[1]]
-
-        var <- as.numeric(var)
-        max_min_na <- max_min_count_na_C(var)
-        l[[FDF$KIND]] <- K$NUMERICAL
-        l[[FDF$NA_COUNT]] <- max_min_na[[3]]
-
-        l[[FDF$MIN]] <- max_min_na[[2]]
-        l[[FDF$MAX]] <- max_min_na[[1]]
-
-        if (length(var) > 0 && has_finite_C(var) && l[[FDF$NA_COUNT]] != length(var)) {
-          hist_info <- graphics::hist(var, plot = FALSE)
-        } else {
-          hist_info <- list(density = numeric(0))
-        }
-
-        l[[FDF$DENSITY]] <- hist_info[["density"]]
-      } else if (inherits(var, "POSIXct") || inherits(var, "Date")) {
-        l <- vector(mode = "list", length = 7)
-        l[[FDF$NAME]] <- nm_var[[idx]]
-        l[[FDF$LABEL]] <- attr(var, "label") %||% l[[FDF$NAME]] # FIXME: This is done to maintain the same behavior as jsonlite. Should be reviewed with the js code that uses labels
-        l[[FDF$CLASS]] <- class(var)[[1]]
-
-        if (inherits(var, "POSIXct")) {
-          var <- as.Date(var)
-        }
-
-        var <- as.numeric(var)
-        inf_date <- Inf
-        minus_inf_date <- -Inf
-
-        l[[FDF$KIND]] <- K$DATE
-        l[[FDF$NA_COUNT]] <- sum(is.na(var))
-        na_clean_var <- var[!is.na(var)]
-
-        l[[FDF$MIN]] <- min(inf_date, na_clean_var, na.rm = TRUE)
-        l[[FDF$MAX]] <- max(minus_inf_date, na_clean_var, na.rm = TRUE)
-      } else {
-        l <- vector(mode = "list", length = 5)
-        l[[FDF$NAME]] <- nm_var[[idx]]
-        l[[FDF$LABEL]] <- attr(var, "label") %||% l[[FDF$NAME]] # FIXME: This is done to maintain the same behavior as jsonlite. Should be reviewed with the js code that uses labels
-        l[[FDF$CLASS]] <- class(var)[[1]]
-
-        l[[FDF$KIND]] <- K$UNKNOWN
-        l[[FDF$NA_COUNT]] <- NA_integer_
-      }
+      l <- get_single_filter_data_operations[[kind]](var, nm_var[[idx]])
     }
 
     res[[idx]] <- l
@@ -496,14 +558,15 @@ dataset_filter_operations <- local({
       variable %in% names(dataset_list[[filter_dataset]]),
       sprintf("data[['%s']] does not contain col `%s`", filter_dataset, if (is.null(variable)) "NULL" else variable)
     )
+
     variable_values <- dataset_list[[filter_dataset]][[variable]]
+    assert_filter_kind(variable_values, FC$KIND$CATEGORICAL, filter_dataset, variable)
+    # Only factors carry levels
+    is_factor <- is.factor(variable_values)
 
     # Logical are treated as factors
     if (is.logical(variable_values)) {
       variable_values <- factor(variable_values)
-      is_factor <- FALSE
-    } else {
-      is_factor <- TRUE
     }
 
     variable <- filter_element[[FC$FE$F$VARIABLE]]
@@ -511,7 +574,15 @@ dataset_filter_operations <- local({
     values <- filter_element[[FC$FE$F$VALUES]]
     mask <- (variable_values %in% values) | (is.na(variable_values) & include_NA)
     if (is_factor) {
-      lvls <- list(values)
+      # Drop the values in the filter that are not levels of the factor
+      # If a filter state has a value a level of the column, it will be considered a level (it breaks conditions later
+      # for example match_set_order)
+      # This does not make sense as it can never be a level in the data
+      # How they can get here, e.g, we create or save a bookmark for a column that has lvl_A, lvl_B and lvl_C
+      # We create a filter that keeps A and B. We bookmark it, save it, etc. and switch to another dataset list that has
+      # no level B (no level B, but it could be that it has no entry with level B but B is in the levels in that case
+      # it is correct), if not intersected it will be stored as a lvl in lvls, and we will try to assign it later.
+      lvls <- list(intersect(levels(variable_values), values))
       names(lvls) <- variable
     } else {
       lvls <- list()
@@ -529,10 +600,10 @@ dataset_filter_operations <- local({
       sprintf("data[['%s']] does not contain col `%s`", filter_dataset, if (is.null(variable)) "NULL" else variable)
     )
     variable_values <- dataset_list[[filter_dataset]][[variable]]
+    assert_filter_kind(variable_values, FC$KIND$NUMERICAL, filter_dataset, variable)
 
     max <- filter_element[[FC$FE$F$MAX]]
     min <- filter_element[[FC$FE$F$MIN]]
-    assert(is.numeric(variable_values), "Field values must be numerical")
     assert(is.numeric(min) && is.numeric(max), "Max and min must be numerical")
     assert(min <= max, "min <= max")
     mask <- (((variable_values <= max) & (variable_values >= min)) & !is.na(variable_values)) |
@@ -551,15 +622,14 @@ dataset_filter_operations <- local({
       sprintf("data[['%s']] does not contain col `%s`", filter_dataset, if (is.null(variable)) "NULL" else variable)
     )
     variable_values <- dataset_list[[filter_dataset]][[variable]]
+    assert_filter_kind(variable_values, FC$KIND$DATE, filter_dataset, variable)
 
     if (inherits(variable_values, "POSIXct")) {
       max <- as.POSIXct(filter_element[["max"]], "%Y-%m-%d")
       min <- as.POSIXct(filter_element[["min"]], "%Y-%m-%d")
-    } else if (inherits(variable_values, "Date")) {
+    } else {
       max <- as.Date(filter_element[["max"]], "%Y-%m-%d")
       min <- as.Date(filter_element[["min"]], "%Y-%m-%d")
-    } else {
-      stop("Field values must be POSIX.ct or Date")
     }
     assert(min <= max, "min <= max")
     mask <- (((variable_values <= max) & (variable_values >= min)) & !is.na(variable_values)) |
@@ -689,19 +759,20 @@ create_subject_filter_info <- function(dataset_list, subject_filter, subj_var) {
 # Can be expanded to combine arbitrary filters, not necessarily just these two.
 #' @describeIn odg_exported_functions Combine subject- and dataset-level filter results into one filter_info.
 #'   Returns `list(result = list(subjects =, filter_info =), error_list =)`.
-#' @param filter_info `list(result = list(subject =, dataset =), error_list =)`, as returned by `get_filter_info()`.
+#' @param filter_info_sep `list(result = list(subject =, dataset =), error_list =)`, as returned by
+#'   `get_filter_info_sep()`.
 #' @export
-combine_filter_info <- function(filter_info) {
-  if (filter_info[["error_list"]]$any()) {
+merge_filter_info <- function(filter_info_sep) {
+  if (filter_info_sep[["error_list"]]$any()) {
     return(
-      list(result = NULL, error_list = filter_info[["error_list"]])
+      list(result = NULL, error_list = filter_info_sep[["error_list"]])
     )
   }
 
   #TODO: Review filter_info subtrees mess
 
-  subject_filter_info <- filter_info[["result"]][["subject"]]
-  dataset_filter_info <- filter_info[["result"]][["dataset"]]
+  subject_filter_info <- filter_info_sep[["result"]][["subject"]]
+  dataset_filter_info <- filter_info_sep[["result"]][["dataset"]]
 
   res <- list()
   res[["subjects"]] <- subject_filter_info[["subjects"]]
@@ -794,14 +865,6 @@ match_set_order <- function(reference, values) {
   aligned
 }
 
-apply_filter_to_dataset_list <- (function(unfiltered_dataset_list, dataset_list_filter, filter_key_var) {
-  filter_info <- get_filter_info(unfiltered_dataset_list, dataset_list_filter, filter_key_var)
-  combined_filter_info <- combine_filter_info(filter_info)
-  filtered_dataset <- apply_filter_info_to_dataset_list(unfiltered_dataset_list, combined_filter_info)
-  filtered_dataset
-}) |>
-  shiny::maskReactiveContext()
-
 apply_filter_info_to_dataset_list <- (function(
   dataset_list,
   filter_info,
@@ -836,32 +899,31 @@ apply_filter_info_to_dataset_list <- (function(
 }) |>
   shiny::maskReactiveContext()
 
-#' @describeIn odg_exported_functions Resolve subject- and dataset-level filter results for a dataset list. Returns
-#'   `list(result = list(subject =, dataset =) or NULL, error_list =)`.
-#' @param unfiltered_dataset_list Named list of data.frames, carrying a `dataset_list_name` attribute.
-#' @param dataset_list_filter Parsed filter state (`parsed`, `raw`), as returned by `r_filter_from_json_filter()`.
+#' @describeIn odg_exported_functions Resolve subject- and dataset-level filter results for a dataset list, which must
+#'   carry a `dataset_list_name` attribute. Returns `list(result = list(subject =, dataset =) or NULL, error_list =)`.
+#' @param r_filter Parsed filter state (`parsed`, `raw`), as returned by `r_filter_from_json_filter()`.
 #' @export
-get_filter_info <- (function(unfiltered_dataset_list, dataset_list_filter, filter_key_var) {
+get_filter_info_sep <- (function(dataset_list, r_filter, filter_key_var) {
   error_list <- new_error_list()
   fi <- NULL
 
-  if (identical(as.character(dataset_list_filter), NA_character_)) {
+  if (identical(as.character(r_filter), NA_character_)) {
     error_list$push(FC$ERRORS$FILTER_IS_NA)
-  } else if (isTRUE(is.na(dataset_list_filter[["parsed"]]))) {
+  } else if (isTRUE(is.na(r_filter[["parsed"]]))) {
     fi <- NULL
   } else {
-    unfiltered_dataset_list_name <- attr(unfiltered_dataset_list, "dataset_list_name")
-    filter_dataset_list_name <- dataset_list_filter[["parsed"]][["dataset_list_name"]]
+    unfiltered_dataset_list_name <- attr(dataset_list, "dataset_list_name")
+    filter_dataset_list_name <- r_filter[["parsed"]][["dataset_list_name"]]
 
     if (unfiltered_dataset_list_name != filter_dataset_list_name) {
       error_list$push(FC$ERRORS$UNFILTERED_DATASET_LIST_NAME_FILTER_DATASET_LIST_NAME_MISMATCH)
     } else {
-      safe_filters <- dataset_list_filter[["parsed"]][["filters"]]
+      safe_filters <- r_filter[["parsed"]][["filters"]]
       fi <- tryCatch(
         {
-          dataset_filter_info <- create_dataset_filter_info(unfiltered_dataset_list, safe_filters[["datasets_filter"]])
+          dataset_filter_info <- create_dataset_filter_info(dataset_list, safe_filters[["datasets_filter"]])
           subject_filter_info <- create_subject_filter_info(
-            unfiltered_dataset_list,
+            dataset_list,
             safe_filters[["subject_filter"]],
             filter_key_var
           )
@@ -892,17 +954,23 @@ get_filter_info <- (function(unfiltered_dataset_list, dataset_list_filter, filte
 
 json_validator <- function(...) jsonvalidate::json_validator(...)
 
-to_filter_validate <- json_validator(
-  system.file("to_filter_schema.json", package = "dv.manager", mustWork = TRUE),
-  engine = "ajv",
-  strict = TRUE
-)
+# Created on first use: creating it is costly, and one created at install time would carry a dead V8 context in
+# installed packages
+from_filter_validator <- local({
+  validator <- NULL
+  function() {
+    if (is.null(validator)) {
+      validator <<- json_validator(
+        system.file("from_filter_schema.json", package = "dv.manager", mustWork = TRUE),
+        engine = "ajv",
+        strict = TRUE
+      )
+    }
+    validator
+  }
+})
 
-from_filter_validate <- json_validator(
-  system.file("from_filter_schema.json", package = "dv.manager", mustWork = TRUE),
-  engine = "ajv",
-  strict = TRUE
-)
+from_filter_validate <- function(json) from_filter_validator()(json)
 
 add_blockly_dependency <- function() {
   htmltools::htmlDependency(
@@ -913,32 +981,15 @@ add_blockly_dependency <- function() {
   )
 }
 
-new_filter_ui <- function(id, subject_dataset_name, state = NULL, saved_states = NULL) {
+new_filter_ui <- function(id, subject_dataset_name) {
   ns <- shiny::NS(id)
 
-  # JSONify null
-  state <- state %||% "null"
-  saved_states <- saved_states %||% "null"
-  check_parsable_json_input(state)
-  check_parsable_json_input(saved_states)
-
-  filter_bookmark <- shiny::restoreInput(ns(ID$FILTER_STATE_JSON_INPUT), state)
-  saved_states_bookmark <- shiny::restoreInput(ns(ID$SAVED_FILTER_STATE_JSON_MSG_INPUT), saved_states)
-  filter_mode <- shiny::restoreInput(ns(ID$FILTER_MODE_INPUT), "Basic")
-
-  log_inform(paste("Loading state", filter_bookmark))
-  log_inform(paste("Loading saved states", saved_states_bookmark))
-
-  # FIXME: Bookmark-restored values should pass via data attribute
   init_tag <- shiny::tags[["script"]](
     shiny::HTML(
       sprintf(
-        "dv_filter.init('%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s')",
+        "dv_filter.init('%s', '%s', '%s', '%s', '%s', '%s', '%s')",
         escape_js_string(id),
-        escape_js_string(filter_bookmark),
-        escape_js_string(saved_states_bookmark),
         escape_js_string(subject_dataset_name),
-        escape_js_string(filter_mode),
         escape_js_string(ns(ID$FILTER_STATE_JSON_INPUT)),
         escape_js_string(ns(ID$SAVED_FILTER_STATE_JSON_MSG_INPUT)),
         escape_js_string(ns(ID$FILTER_MODE_INPUT)),
@@ -992,13 +1043,119 @@ new_filter_ui <- function(id, subject_dataset_name, state = NULL, saved_states =
   combined_ui
 }
 
+#' @describeIn odg_exported_functions Filter information of `dataset_list` for the filter `json_filter` holds, as the
+#'   app computes it. Returns the result of `merge_filter_info()`.
+#' @export
+filter_info_from_json <- function(dataset_list, json_filter, filter_key_var) {
+  r_filter <- r_filter_from_json_filter(json_filter, "filter_info_from_json")
+  r_filter_info_sep <- get_filter_info_sep(
+    dataset_list,
+    r_filter,
+    filter_key_var
+  )
+  merge_filter_info(r_filter_info_sep)
+}
+
+#' Check compatibility of a filter state with current `dataset_list`
+#'
+#' @param json_filter JSON filter state
+#' @param dataset_list `[list]` Dataset list with a `dataset_list_name` attribute
+#' @param filter_key_var key var for filtering
+#' @return A character vector with the problems found, empty if the state is correct.
+#' @details dataset_list name inside the filter is irrelevant
+#' @keywords internal
+#' @noRd
+check_filter_state <- function(json_filter, dataset_list, filter_key_var) {
+  # `parse_json()` errors on a string that is not JSON
+  if (!checkmate::test_string(json_filter) || !isTRUE(jsonlite::validate(json_filter))) {
+    return("It is not valid JSON.")
+  }
+
+  r_filter <- r_filter_from_json_filter(json_filter, "check_filter_state")
+  if (isTRUE(is.na(r_filter[["parsed"]]))) {
+    return(character(0))
+  }
+
+  # nolint start
+  # if (!isTRUE(from_filter_validate(json_filter))) {
+  #   return("It is not a filter state.")
+  # }
+  # nolint end
+  # get_filter_info_sep() rejects most states that do not follow the schema.
+  # Some pass, harmlessly (the app starts and nothing breaks). Only hand-edited states have them:
+  # - extra fields
+  # - a non-string `dataset_list_name`
+  # - `null` in `values`
+  # - `children` as an object ("cannot be represented")
+  # - `values` as a string or numbers instead of arrays (selects nothing)
+  #
+  # The only one that would break the app is a state that is not an object ({...}), which errors before the
+  # `tryCatch()` in get_filter_info_sep(). The check below covers it.
+
+  if (!is.list(r_filter[["parsed"]])) {
+    return("It is not a filter state.")
+  }
+
+  dataset_list_name <- attr(dataset_list, "dataset_list_name")
+  if (is.null(dataset_list_name)) {
+    return("The app has no data to filter.")
+  }
+
+  r_filter[["parsed"]][["dataset_list_name"]] <- dataset_list_name
+  get_filter_info_sep(dataset_list, r_filter, filter_key_var)[["error_list"]]$get_messages()
+}
+
+#' Check saved states
+#'
+#' @param saved_states list with the label of the filters as names and the JSON as value
+#' @inheritParams check_filter_state
+#' @return `[list]` `saved_states`: all of them, `[list]` named by their saved name, and `problems`: the problems of
+#'   those that have any, `[list]` of `[character(1)]` named by their saved name.
+#' @keywords internal
+#' @noRd
+check_saved_filter_states <- function(saved_states, dataset_list, filter_key_var) {
+  saved_states <- saved_states %||% stats::setNames(list(), character(0))
+  assert(
+    checkmate::test_list(saved_states, names = "unique") &&
+      all(vapply(saved_states, checkmate::test_string, logical(1))),
+    "Saved filter states must be filter state JSON strings named by their saved name"
+  )
+
+  problems <- stats::setNames(list(), character(0))
+  for (name in names(saved_states)) {
+    state_problems <- check_filter_state(saved_states[[name]], dataset_list, filter_key_var)
+    if (length(state_problems) > 0) {
+      problems[[name]] <- paste(state_problems, collapse = " ")
+    }
+  }
+
+  list(saved_states = saved_states, problems = problems)
+}
+
+#' Filter server
+#'
+#' @param id `[character(1)]` Module id.
+#' @param dataset_list `[list]` Dataset list with a `dataset_list_name` attribute.
+#' @param filter_key_var `[character(1)]` Subject ID variable.
+#' @param skip_dataset_filters `[logical(1)]` Leave out the dataset filters, only the subject filter is shown.
+#' @param state `[character(1) | NULL]` Default filter state JSON, used when the bookmark has none or it does not apply.
+#' @param saved_states `[list | NULL]` Saved filter state JSONs named by their saved name, used when the bookmark has
+#'   none. No caller passes it yet.
+#' @return `[reactive]` Filter state JSON as the filter UI sends it.
+#' @keywords internal
+#' @noRd
 new_filter_server <- function(
   id,
-  selected_dataset_list,
-  subject_filter_dataset_name,
-  after_filter_info,
-  skip_dataset_filters = FALSE
+  dataset_list,
+  filter_key_var,
+  skip_dataset_filters = FALSE,
+  state = NULL,
+  saved_states = NULL
 ) {
+  # JSONify null
+  state <- state %||% "null"
+  check_parsable_json_input(state)
+
   mod <- function(input, output, session) {
     shiny::setBookmarkExclude(
       c(
@@ -1010,77 +1167,94 @@ new_filter_server <- function(
     ns <- session[["ns"]]
     ns_id <- ns(character(0))
 
-    log_inform(paste("Listening to:", ns(ID$FILTER_STATE_JSON_INPUT)))
-    log_inform(paste("Listening to:", ns(ID$SAVED_FILTER_STATE_JSON_MSG_INPUT)))
+    # Initialize filter
+    local({
+      # An app without dataset lists has nothing to filter, the filter UI is not initialized
+      if (length(dataset_list) == 0) {
+        return()
+      }
 
-    shiny::observeEvent(selected_dataset_list(), {
+      log_inform(paste("Listening to:", ns(ID$FILTER_STATE_JSON_INPUT)))
+      log_inform(paste("Listening to:", ns(ID$SAVED_FILTER_STATE_JSON_MSG_INPUT)))
+
       ..t$add_period(session$ns("observeEvent send filter data"), TRUE)
       on.exit(..t$add_period(session$ns("observeEvent send filter data"), FALSE), add = TRUE)
 
       # Not convinced as it is removed somewhere else (app_server) (gvbu)
       session[["sendCustomMessage"]]("dv_manager_show_overlay", list(message = "Setting up filter"))
 
+      # `shiny::testServer()` sessions have no restore context
+      bmk_input <- if (is.null(session$restoreContext)) list() else session$restoreContext$asList()[["input"]]
+
+      # Bookmarks may not correspond to currently loaded dataset
+      problems <- character(0)
+
+      # A filter being applicable only depends on the presence of the columns and their type. Without rows, the checks
+      # below create no masks, or create them trivially fast.
+      dataset_list_no_rows <- lapply(dataset_list, function(dataset) dataset[0, , drop = FALSE])
+      attributes(dataset_list_no_rows) <- attributes(dataset_list)
+
+      # The first correct one of the bookmarked state and the default state, else no filter
+      initial_filter <- "null"
+      candidate_states <- list(bookmarked = bmk_input[[ns(ID$FILTER_STATE_JSON_INPUT)]], default = state)
+      for (kind in names(candidate_states)[!vapply(candidate_states, is.null, logical(1))]) {
+        state_problems <- check_filter_state(candidate_states[[kind]], dataset_list_no_rows, filter_key_var)
+        if (length(state_problems) == 0) {
+          initial_filter <- candidate_states[[kind]]
+          break
+        }
+        state_problems <- paste(state_problems, collapse = " ")
+        problems <- c(problems, sprintf("The %s filter was not loaded. %s", kind, state_problems))
+      }
+
+      checked_saved_states <- check_saved_filter_states(
+        bmk_input[[ns(ID$SAVED_FILTER_STATE_JSON_MSG_INPUT)]] %||% saved_states,
+        dataset_list_no_rows,
+        filter_key_var
+      )
+      saved_states_bookmark <- checked_saved_states[["saved_states"]]
+      saved_state_problems <- checked_saved_states[["problems"]]
+      if (length(saved_state_problems) > 0) {
+        log_inform(paste0(
+          sprintf("[%s] Saved filters with problems: ", ns_id),
+          paste(sprintf("`%s`", names(saved_state_problems)), collapse = ", ")
+        ))
+      }
+
+      if (length(problems) > 0) {
+        problems <- sprintf("[%s] %s", ns_id, problems)
+        log_warn(paste(problems, collapse = "\n"))
+        shiny::showNotification(shiny::div(lapply(problems, shiny::p)), type = "warning", duration = NULL)
+      }
+
+      filter_mode <- bmk_input[[ns(ID$FILTER_MODE_INPUT)]] %||% "Basic"
+
+      log_inform(paste("Loading state", initial_filter))
+      log_inform(paste("Loading saved states:", paste(names(saved_states_bookmark), collapse = ", ")))
+
       log_inform(paste0("Preparing init message for: ", ns_id))
-      dataset_list_name <- attr(selected_dataset_list(), "dataset_list_name")
-      current_dataset_lists <- stats::setNames(list(selected_dataset_list()), dataset_list_name)
+      dataset_list_name <- attr(dataset_list, "dataset_list_name")
+      current_dataset_lists <- stats::setNames(list(dataset_list), dataset_list_name)
 
       msg <- list(
         id = ns_id,
-        dataset_list_name = attr(selected_dataset_list(), "dataset_list_name"),
+        dataset_list_name = attr(dataset_list, "dataset_list_name"),
         dataset_lists_filter_data = serialize_filter_data_to_client_bin64(current_dataset_lists),
-        skip_dataset_filters = skip_dataset_filters
+        skip_dataset_filters = skip_dataset_filters,
+        state = initial_filter,
+        saved_states = saved_states_bookmark,
+        saved_state_problems = saved_state_problems,
+        filter_mode = filter_mode
       )
 
       log_inform(paste0("Sending init message for: ", ns_id))
       session[["sendCustomMessage"]](
-        "init_filter",
+        "init_filter_data_and_state",
         msg
       )
     })
 
-    shiny::observeEvent(input[[ID$SAVED_FILTER_STATE_JSON_MSG_INPUT]], {
-      log_inform(
-        paste("Received saved states(", ns(id), "):", input[[ID$SAVED_FILTER_STATE_JSON_MSG_INPUT]])
-      )
-    })
-
-    shiny::observeEvent(after_filter_info(), {
-      shiny::req(!is.null(after_filter_info()))
-
-      r_after_filter_info <- after_filter_info()[["filter_info"]]
-      r_after_filter_info_names <- names(r_after_filter_info)
-
-      row_count <- vector("list", length = length(r_after_filter_info))
-
-      for (idx in seq_along(r_after_filter_info)) {
-        row_count[[idx]] <- list(
-          count = as_scalar(sum(r_after_filter_info[[idx]][["mask"]])),
-          name = as_scalar(r_after_filter_info_names[[idx]])
-        )
-      }
-
-      payload <- list(
-        row_count = row_count
-      )
-
-      session[["sendCustomMessage"]](
-        "update_filter_result",
-        list(
-          id = ns_id,
-          json = toJSON(payload)
-        )
-      )
-    })
-
-    shiny::observeEvent(input[[ID$FILTER_STATE_JSON_INPUT]], {
-      log_inform(paste("Received Filter input:", ns(id)))
-    })
-
-    shiny::observeEvent(input[[ID$FILTER_LOG_INPUT]], {
-      for (msg in input[[ID$FILTER_LOG_INPUT]]) {
-        shiny::showNotification(msg, type = "warn", duration = NULL)
-      }
-    })
+    # The rows each dataset keeps are sent by `observe_filter_row_count()`, the filter information is computed outside
 
     output[[ID$EXPORT_FILTER_CODE_INPUT]] <- shiny::downloadHandler(
       filename = "filter.txt",
@@ -1100,9 +1274,52 @@ new_filter_server <- function(
     )
     shiny::outputOptions(output, ID$EXPORT_FILTER_CODE_INPUT, suspendWhenHidden = FALSE)
 
-    return(
-      structure(shiny::reactive(input[[ID$FILTER_STATE_JSON_INPUT]]))
-    )
+    res <- shiny::reactive({
+      input[[ID$FILTER_STATE_JSON_INPUT]]
+    })
+
+    return(res)
+  }
+  shiny::moduleServer(id, mod)
+}
+
+#' Send the rows each dataset keeps to the filter UI of `new_filter_server(id, ...)`
+#'
+#' @param id `[character(1)]` Id of the `new_filter_server()`.
+#' @param filter_info `[shiny::reactive]` `result$filter_info` of `filter_info_from_json()` for the state that filter
+#'   sends.
+#' @keywords internal
+#' @noRd
+observe_filter_row_count <- function(id, filter_info) {
+  mod <- function(input, output, session) {
+    # The same namespace as the filter module with this id
+    ns_id <- session[["ns"]](character(0))
+
+    shiny::observeEvent(filter_info(), {
+      r_filter_info <- filter_info()
+      r_filter_info_names <- names(r_filter_info)
+
+      row_count <- vector("list", length = length(r_filter_info))
+
+      for (idx in seq_along(r_filter_info)) {
+        row_count[[idx]] <- list(
+          count = as_scalar(sum(r_filter_info[[idx]][["mask"]])),
+          name = as_scalar(r_filter_info_names[[idx]])
+        )
+      }
+
+      payload <- list(
+        row_count = row_count
+      )
+
+      session[["sendCustomMessage"]](
+        "update_filter_result",
+        list(
+          id = ns_id,
+          json = toJSON(payload)
+        )
+      )
+    })
   }
   shiny::moduleServer(id, mod)
 }
@@ -1114,25 +1331,23 @@ new_filter_server <- function(
 #' @param strict Validate `json_filter` against the filter schema before parsing.
 #' @export
 r_filter_from_json_filter <- function(json_filter, id = NA, strict = FALSE) {
-  ({
-    log_inform(paste("Processing filter", id))
+  log_inform(paste("Processing filter", id))
 
-    if (checkmate::test_string(json_filter, min.chars = 1)) {
-      if (strict) {
-        assert(from_filter_validate(json_filter), "failed to validate message from filter")
-      }
-      parsed_json <- deserialize_filter_state_from_client(json_filter)
-      log_inform("Received regular JSON filter")
-      res <- list(
-        parsed = parsed_json %||% NA_character_,
-        raw = json_filter
-      )
-    } else {
-      log_inform("Received NA JSON filter")
-      res <- NA_character_
+  if (checkmate::test_string(json_filter, min.chars = 1)) {
+    if (strict) {
+      assert(from_filter_validate(json_filter), "failed to validate message from filter")
     }
-    res
-  })
+    parsed_json <- deserialize_filter_state_from_client(json_filter)
+    log_inform("Received regular JSON filter")
+    res <- list(
+      parsed = parsed_json %||% NA_character_,
+      raw = json_filter
+    )
+  } else {
+    log_inform("Received NA JSON filter")
+    res <- NA_character_
+  }
+  res
 }
 
 binary_serialize_filter_data <- function(x) {
@@ -1439,11 +1654,13 @@ get_filtered_dataset_ <- function(
 #' @param name Name of the dataset to filter.
 #' @param vars Columns to keep. Omit (do not pass `NULL`) to keep all of them.
 #' @param mask Logical vector ANDed with the filter mask. Omit (do not pass `NULL`) to apply the filter mask alone.
+#' @param filter_info `odg_unfiltered_dataset_list_with_filter_info()` takes the result of `filter_info_from_json()`;
+#'   `get_filtered_dataset()`, `get_filtered_dataset_list()` and `txt_tree_from_filter_info()` its `result$filter_info`.
 #' @export
-get_filtered_dataset <- function(unfiltered_dataset_list_with_filter_info, name, vars, mask) {
+get_filtered_dataset <- function(dataset_list, filter_info, name, vars, mask) {
   get_filtered_dataset_(
-    as_safe_list(unfiltered_dataset_list_with_filter_info[["unfiltered_dataset_list"]]),
-    as_safe_list(unfiltered_dataset_list_with_filter_info[["filter_info"]]),
+    as_safe_list(dataset_list),
+    as_safe_list(filter_info),
     name,
     vars,
     mask
@@ -1452,15 +1669,15 @@ get_filtered_dataset <- function(unfiltered_dataset_list_with_filter_info, name,
 
 
 #' @describeIn odg_exported_functions Apply the resolved filter info to every dataset in the list. Returns a named
-#'   list of filtered data.frames, one per entry of `unfiltered_dataset_list`.
+#'   list of filtered data.frames, one per entry of `dataset_list`.
 #' @export
-get_filtered_dataset_list <- function(unfiltered_dataset_list_with_filter_info) {
-  ufd <- unfiltered_dataset_list_with_filter_info[["unfiltered_dataset_list"]]
+get_filtered_dataset_list <- function(dataset_list, filter_info) {
+  ufd <- dataset_list
   res <- vector(mode = "list", length = length(ufd))
   names(res) <- names(ufd)
 
   for (nm in names(res)) {
-    res[[nm]] <- get_filtered_dataset(unfiltered_dataset_list_with_filter_info, nm)
+    res[[nm]] <- get_filtered_dataset(dataset_list, filter_info, nm)
   }
 
   res
@@ -1498,12 +1715,13 @@ apply_lvls_info_to_ds <- function(unfiltered_dataset, filtered_dataset, ds_lvl) 
 # TODO: Add HTML spans with tooltip info
 # TODO: Add the state at each of the levels, it should be possible when we calculate the masks and the levels in the dataset
 
-#' @describeIn odg_exported_functions Describe the active filter as a plain-text tree for the output document.
+#' @describeIn odg_exported_functions Describe the filter `json_filter` holds, applied to `dataset_list` with
+#'   `filter_info` (`result$filter_info` of `filter_info_from_json()`), as a plain-text tree for the output document.
 #'   Returns `list(txt =, references =)`: the tree as a single string, and the values of subsets too long to print
 #'   inline, numbered by the `See filter reference (n)` markers left in `txt`. Range bounds print with 15 significant
 #'   digits; a bound that needs more is marked `(rounded)`, while the filter applies its exact value.
 #' @export
-txt_tree_from_filter_info <- function(unfiltered_dataset_list_with_filter_info) {
+txt_tree_from_filter_info <- function(dataset_list, filter_info, json_filter) {
   TC <- c(
     h = "\u2500", # ─
     v = "\u2502 ", # │(spc)
@@ -1513,8 +1731,8 @@ txt_tree_from_filter_info <- function(unfiltered_dataset_list_with_filter_info) 
   )
   MAX_PRINTED_SUBSET_VALUES <- 5
 
-  f <- unfiltered_dataset_list_with_filter_info[["dataset_list_filter"]][["parsed"]][["filters"]]
-  udl <- unfiltered_dataset_list_with_filter_info$unfiltered_dataset_list
+  f <- r_filter_from_json_filter(json_filter, "txt_tree_from_filter_info")[["parsed"]][["filters"]]
+  udl <- dataset_list
 
   reference_list <- list()
 
@@ -1661,7 +1879,7 @@ txt_tree_from_filter_info <- function(unfiltered_dataset_list_with_filter_info) 
     collapse = "\n"
   )
   ds_txt_tree <- local({
-    finfo <- unfiltered_dataset_list_with_filter_info[["filter_info"]]
+    finfo <- filter_info
     res <- character(0)
     for (nm in names(finfo)) {
       dataset_label <- dataset_label <- get_lbl_robust(udl, nm)
