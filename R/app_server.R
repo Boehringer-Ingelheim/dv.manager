@@ -363,7 +363,7 @@ app_server_ <- function(input, output, session, opts) {
       {
         loaded_dataset_list_name <- attr(dataset_list, "dataset_list_name")
         requested_dataset_list_name <- input[[ID$DATASET_LIST_SELECTOR]]
-        shiny::req(!identical(requested_dataset_list_name, loaded_dataset_list_name))
+        shiny::req(!identical(requested_dataset_list_name, loaded_dataset_list_name)) # prevents re-triggering by updateSelectInput at the end of this block 
 
         # The bookmark holds the applied subgroups only, edits not applied yet stay in this tab
         pending_subgroup_changes <- enable_subgroup &&
