@@ -320,7 +320,7 @@ app_server_ <- function(input, output, session, opts) {
         session$sendCustomMessage("set_active_tab", list(id = session[["ns"]](ID$NAV_HEADER), tab_id = selected))
       }
     ),
-    static_dataset_list = dataset_list,
+    dataset_list = dataset_list,
     filter_metadata = list(
       output = shiny::reactive({
         log_warn(
