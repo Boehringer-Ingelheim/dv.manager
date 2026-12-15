@@ -7,11 +7,10 @@ test_that("ODG chunk labels are in the reserved namespace and written alike", {
 })
 
 test_that("ODG templates have their chunk labels filled in", {
-  pdf <- ODG$OUTPUT_FORMAT$PDF
   chunk_start <- function(label) paste0("```{r ", label, ",")
-  expect_match(ODG$TEMPLATES$HEADER[[pdf]], chunk_start(ODG$CHUNK_LABEL$SETUP), fixed = TRUE)
-  expect_match(ODG$TEMPLATES$HEADER[[pdf]], chunk_start(ODG$CHUNK_LABEL$CONDITION_CATCHER), fixed = TRUE)
-  expect_match(ODG$TEMPLATES$SESSION_INFO[[pdf]], chunk_start(ODG$CHUNK_LABEL$SESSION_INFO), fixed = TRUE)
-  expect_match(ODG$TEMPLATES$FOOTER[[pdf]], chunk_start(ODG$CHUNK_LABEL$WARNINGS_SUMMARY), fixed = TRUE)
+  expect_match(ODG$TEMPLATES$HEADER, chunk_start(ODG$CHUNK_LABEL$SETUP), fixed = TRUE)
+  expect_match(ODG$TEMPLATES$HEADER, chunk_start(ODG$CHUNK_LABEL$CONDITION_CATCHER), fixed = TRUE)
+  expect_match(ODG$TEMPLATES$SESSION_INFO, chunk_start(ODG$CHUNK_LABEL$SESSION_INFO), fixed = TRUE)
+  expect_match(ODG$TEMPLATES$FOOTER, chunk_start(ODG$CHUNK_LABEL$WARNINGS_SUMMARY), fixed = TRUE)
   expect_false(any(grepl("{{", unlist(ODG$TEMPLATES), fixed = TRUE)))
 })

@@ -70,19 +70,17 @@ test_that("integration with dv.loader;
     filter_dataset_name = "mpg",
     module_info = module_info,
     filter_key = "car",
-    filter_info = list(filter_default_state = NULL),
     enable_subgroup = FALSE
   )
 
-  dated_dataset <- dv.manager:::add_date_range(datasets[["mpg_carb"]])
-  attr(dated_dataset, "dataset_list_name") <- "mpg_carb"
+  # As the session prepares it
+  dated_dataset <- prepare_dataset_list(datasets[["mpg_carb"]], "mpg_carb")
   date_range <- attr(dated_dataset, "date_range")
   date_range <- format(date_range, "%Y-%b-%d (%Z)")
   expected_date_string <- as.character(sprintf("Dataset date: %s", date_range[1]))
 
-  testServer(app_server_test(testing_options), {
-    session$setInputs(selector = "mpg_carb")
-    expect_equal(unfiltered_dataset_list(), dated_dataset)
+  shiny::testServer(app_server_test(testing_options), {
+    expect_equal(afmm[["unfiltered_dataset_list"]](), dated_dataset)
     expect_equal(output$dataset_date, expected_date_string)
   })
 })

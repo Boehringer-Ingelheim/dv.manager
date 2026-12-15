@@ -284,6 +284,11 @@ local({
         fs <- shiny::isolate(app$get_value(export = "filter_test-filter_metadata")$output())
 
         expect_true(is.na(fs))
+
+        # Without dataset lists the filter UI is not initialized, so the browser logs no error
+        logs <- as.data.frame(app$get_logs())
+        browser_errors <- logs[["message"]][logs[["location"]] == "chromote" & logs[["level"]] == "error"]
+        expect_identical(browser_errors, character(0))
       }
     )
 
@@ -842,6 +847,106 @@ local({
       app_input_values <- app$get_values()[["input"]]
       bmk_input_values <- bookmark_app$get_values()[["input"]]
       expect_identical(app_input_values, bmk_input_values)
+    }
+  )
+
+  test_that(
+    "the filter mode is kept by the bookmarks of a session restored from a bookmark" |>
+      vdoc[["add_spec"]](c(specs$FILTERING$FILTER_BOOKMARKABLE, specs$BOOKMARKING$BOOKMARK_FILTERS)),
+    {
+      mode_select <- sprintf("#%s dv-filter-top-control-container > select", ID$FILTER)
+      get_mode <- function(app) app$get_js(sprintf("document.querySelector('%s').value", mode_select))
+      # Picking another dataset list opens it in a session restored from a bookmark
+      switch_dataset_list <- function(app, dataset_list_name) {
+        app$set_inputs(!!ID$DATASET_LIST_SELECTOR := dataset_list_name)
+        app$wait_for_idle()
+        ..open_bookmark_dialog(app)
+      }
+
+      app <- shinytest2::AppDriver$new(root_app$get_url())
+      on.exit(app$stop(), add = TRUE, after = FALSE)
+      app$run_js(sprintf(
+        "const el = document.querySelector('%s'); el.value = 'Advanced'; el.dispatchEvent(new Event('change'));",
+        mode_select
+      ))
+      app$wait_for_idle()
+
+      app_2 <- switch_dataset_list(app, "dataset_list_2")
+      on.exit(app_2$stop(), add = TRUE, after = FALSE)
+      expect_identical(get_mode(app_2), "Advanced")
+
+      # The bookmark of the restored session, it must also keep the mode
+      app_1 <- switch_dataset_list(app_2, "dataset_list_1")
+      on.exit(app_1$stop(), add = TRUE, after = FALSE)
+      expect_identical(get_mode(app_1), "Advanced")
+    }
+  )
+
+  test_that(
+    "saved filters that do not apply to the dataset list are disabled, and kept by the bookmarks" |>
+      vdoc[["add_spec"]](c(specs$FILTERING$FILTER_SAVE_RESTORE, specs$FILTERING$FILTER_BOOKMARKABLE)),
+    {
+      # `subset_var` is only in the first dataset list
+      lists <- dataset_lists
+      lists[["dataset_list_2"]][["dataset_1"]][["subset_var"]] <- NULL
+      app_1 <- start_app_driver(rlang::quo({
+        dv.manager::run_app(
+          data = !!lists,
+          module_list = list(),
+          filter_dataset_name = "dataset_1",
+          filter_key = "sbj_var",
+          enableBookmarking = "url"
+        )
+      }))
+      if (is.null(app_1)) {
+        stop("App could not be initialized")
+      }
+
+      saved_button <- function(name) sprintf(r"--(dv-filter-saved-state-button[data-saved-filter-name="%s"])--", name)
+      get_disabled <- function(app, name) {
+        app$get_js(sprintf("document.querySelector('%s').getAttribute('aria-disabled')", saved_button(name)))
+      }
+      get_saved_states <- function(app) {
+        app$get_value(input = paste0(ID$FILTER, "-", ID$SAVED_FILTER_STATE_JSON_MSG_INPUT))
+      }
+      get_state <- function(app) app$get_value(input = paste0(ID$FILTER, "-", ID$FILTER_STATE_JSON_INPUT))
+      # Picking another dataset list opens it in a session restored from a bookmark. shinytest2 uses the page URL as a
+      # regex when it logs the browser console, a URL with saved filters is too long for it and it warns
+      switch_dataset_list <- function(app, dataset_list_name) {
+        app$set_inputs(!!ID$DATASET_LIST_SELECTOR := dataset_list_name)
+        app$wait_for_idle()
+        suppressWarnings(..open_bookmark_dialog(app))
+      }
+
+      toggle_filter(app_1, "dataset_1", "subset_var")
+      app_1$wait_for_idle()
+      add_saved_filter(app_1, "only_1")
+      app_1$click(selector = "dv-filter-clear-all-button")
+      toggle_filter(app_1, "dataset_1", "range_var")
+      app_1$wait_for_idle()
+      add_saved_filter(app_1, "both")
+      app_1$click(selector = "dv-filter-clear-all-button")
+      app_1$wait_for_idle()
+      saved_states <- get_saved_states(app_1)
+      expect_named(saved_states, c("only_1", "both"))
+
+      app_2 <- switch_dataset_list(app_1, "dataset_list_2")
+      on.exit(app_2$stop(), add = TRUE, after = FALSE)
+      expect_identical(get_saved_states(app_2), saved_states)
+      expect_identical(get_disabled(app_2, "only_1"), "true")
+      expect_null(get_disabled(app_2, "both"))
+
+      # It cannot be loaded
+      state <- get_state(app_2)
+      app_2$click(selector = saved_button("only_1"))
+      app_2$wait_for_idle()
+      expect_identical(get_state(app_2), state)
+
+      # The bookmark keeps it, so it is back on the dataset list it applies to
+      app_1_again <- switch_dataset_list(app_2, "dataset_list_1")
+      on.exit(app_1_again$stop(), add = TRUE, after = FALSE)
+      expect_identical(get_saved_states(app_1_again), saved_states)
+      expect_null(get_disabled(app_1_again, "only_1"))
     }
   )
 

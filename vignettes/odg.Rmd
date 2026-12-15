@@ -13,7 +13,7 @@ knitr::opts_chunk$set(collapse = TRUE, comment = "#>", eval = FALSE)
 
 ## Goal
 
-Creates an Rmd document that is renderd into a PDF with the selected outputs in the application.
+Creates an Rmd document that is rendered into a PDF with the selected outputs in the application.
 
 - On: `run_app(..., enable_odg = TRUE)`.
 - Dataset list needs a `load_fn` attribute: a function with no arguments and independent from its parent environment.
@@ -34,7 +34,7 @@ The download is a zip with the document as a PDF and the files that produced it.
 
 #### `load_fn`
 
-Only the body of `load_fn` is copied into the document, and the document runs in a new R process. So `load_fn` must 
+`load_fn` is copied into the document without its environment, and the document runs in a new R process. So `load_fn` must
 be self-contained, i.e. it must be able to run by itself in a new clean R session, therefore:
 
 - Have no arguments. Not even with defaults.
@@ -67,7 +67,7 @@ server(afmm) returns
          label   = "...",                 # optional: section title, defaults to <element_name>
          info    = "...",                 # optional: defaults to label
          codegen = list(
-           pdf = <metareactive | chunk>
+           pdf = <chunk>
          )
        ),
        ...
@@ -75,57 +75,127 @@ server(afmm) returns
    )
 ```
 
-## `codegen` option 1: metareactive
+## `codegen`: chunk
 
 ```{r}
-listing <- shinymeta::metaReactive(
-  {
-    adsl <- ..(afmm[["filtered_dataset_list"]]())[["adsl"]]
-    adsl[adsl[["AGE"]] > ..(input[["min_age"]]), ]
-  },
-  varname = "listing"
-)
+# See "Writing values into the code"
+deparse_safe_names <- function(x) {
+  deparse1(x, control = c("keepNA", "keepInteger", "showAttributes"))
+}
+
+chunk <- function(header) {
+  paste0(
+    header,
+    "```{r ",
+    session$ns("listing"),
+    "}\n",
+    "adsl <- ",
+    afmm[["odg"]][["id"]][["FILTERED_DATASET_LIST"]],
+    "[[\"adsl\"]]\n",
+    "adsl[adsl[[\"AGE\"]] > ",
+    deparse_safe_names(shiny::isolate(input[["min_age"]])),
+    ", ]\n",
+    "```"
+  )
+}
 
 list(
   to_odg = list(
     listing = list(
       label = "Listing",
-      codegen = list(pdf = listing)
+      codegen = list(pdf = chunk)
     )
   )
 )
 ```
 
-## `codegen` option 2: chunk
+- A `function(header)` that returns Rmd markup as a single string. The markup is inserted as is.
+- `header` is the section title, already formatted as LaTeX and ending in a blank line.
+- The function is called when the document is generated, so it writes the current state of the module: read inputs
+  and reactives with `shiny::isolate()` and write them into the code as R literals, as described in "Writing values
+  into the code".
+- The data is in variables the document defines before the module chunks. Refer to them by the names in
+  `afmm[["odg"]][["id"]]`:
+  - `DATASET_LIST`: the dataset list `load_fn` returns, with the subgroups of the app.
+  - `FILTERED_DATASET_LIST`: after the filter of the app.
+  - `FILTER_KEY`: the subject id variable.
+  - `FILTER_JSON`: the filter of the app, as the filter sends it.
+  - `FILTER_INFO`: the filter information of `DATASET_LIST`, as `filter_info_from_json()` returns it.
+    `get_filtered_dataset()` takes its `[["result"]][["filter_info"]]`.
+  - `UNFILTERED_INFO_DATASET_LIST`: the dataset list with the filter information, kept for backward compatibility.
+- `dv.manager::utils_latex_tables` holds the helpers dv.manager uses to print data.frames and `gt` tables as LaTeX
+  tables.
+- `dv.manager::odg_escape_latex()` escapes text for LaTeX, see "Writing text into the PDF".
+
+## Writing values into the code
+
+The document's code runs on the server when the document is rendered. Write every value from the app into it with
+`deparse1()` without the `"niceNames"` option, never with plain `deparse()`, `deparse1()` or `dput()`:
 
 ```{r}
-chunk <- structure(
-  function(header) {
-    paste0(header, "```{r}\nplot(1:10)\n```")
-  },
-  class = "chunk"
-)
+deparse_safe_names <- function(x) {
+  deparse1(x, control = c("keepNA", "keepInteger", "showAttributes"))
+}
 ```
 
-- A `function(header)` with class `"chunk"` that returns Rmd markup as a single string. The markup is inserted as is.
-- `header` is the section title, already formatted as LaTeX and ending in a blank line.
+- **Why:** with their default options, R writes a name that is not syntactic between quotes (or backticks) without
+  escaping it. A name holding `"`, `\` or a backtick breaks the code, or injects code into it:
+
+```{r}
+x <- list(1)
+names(x) <- 'x" = 1+1, "y'
+deparse1(x)
+#> list("x" = 1+1, "y" = 1)
+deparse_safe_names(x)
+#> "structure(list(1), names = \"x\\\" = 1+1, \\\"y\")"
+```
+
+- **Any input can carry such names.** A browser can send any value with `Shiny.setInputValue()`, and a JSON object
+  arrives as a named list. Bookmarks can be crafted too. So this applies to every value, not only those meant to have
+  names.
+- Without `"niceNames"`, names are written as an escaped string vector, `structure(..., names = c(...))`, which parses
+  back to the same value at any depth. Values without names are written the same as with `deparse1()`.
+
+## Writing text into the PDF
+
+LaTeX can run commands from the text it prints, and read files on the server with them (`\input`). A chunk that prints
+text from the app or the data as LaTeX (`results = 'asis'`) must escape it with `dv.manager::odg_escape_latex()` and
+print it in a `{=latex}` block, which pandoc passes to LaTeX without reading it:
+
+```{r}
+cat("```{=latex}", dv.manager::odg_escape_latex(txt), "```", sep = "\n")
+```
+
+- `odg_escape_latex()` escapes the characters `gt::escape_latex()` escapes, plus the backtick: a line starting with
+  three of them would end the `{=latex}` block.
+- **A raw `\begin{verbatim}` block** needs extra attention as it keeps spaces and line breaks, but no escaping makes it
+safe it prints escapes as
+  they are. Pandoc and LaTeX disagree on where it ends. Pandoc ends it at `\end {verbatim}` too, LaTeX doesn't, and
+  markdown in between can make pandoc write an `\end{verbatim}` that ends it for LaTeX. Only text without backslashes
+  can't end it. Therefore a simple, strict, option is to replace all "\" with "/". This is the strategy we took in the
+  Filter section.
 
 ## Precision of the values written into the document
 
 The document is rebuilt from code, so every value taken from the app is written into the Rmd as text. The PDF is
 always self-consistent: the code in the Rmd produces exactly the PDF.
 
-- **Data:** reloaded by `load_fn`, never written as text, so it is exact.
+- **Data:** reloaded by `load_fn`, exact as far as no literals with precision beyond 15 digits are written inside
+the `load_fn`.
 - **Filter and subgroups:** written as the JSON text the app received, and parsed by the same function in the app and
   in the document. Range bounds are exact, so the document keeps the same rows as the app.
-- **Values a module writes into its code**, with `..()` in a metareactive or with `deparse()`/`deparse1()` in a chunk:
+- **Values a module writes into its code** with `deparse_safe_names()`, as with `deparse()`/`deparse1()`:
   numbers keep 15 significant digits. A number that needs more is rounded, e.g. `400 / 3` (`133.33333333333334`) is
-  written as `133.333333333333`. When such a value is compared with the data, e.g. a threshold equal to a data value,
-  the document can keep different rows than the app. Write the number with 17 significant digits to keep it exact:
+  written as `133.333333333333`. Mind specific cases or warnings implying numbers that may require a higher precision
+  than 15 digits.
 
 ```{r}
 # The document reads `as.numeric("133.33333333333334")`, the same double as in the app
-threshold <- as.numeric(..(sprintf("%.17g", input[["threshold"]])))
+paste0(
+  "threshold <- as.numeric(",
+  deparse_safe_names(sprintf("%.17g", input[["threshold"]])),
+  ")"
+)
 ```
 
 ## Chunk labels
@@ -135,14 +205,13 @@ Chunk labels must be unique in the document. As convention we reuse the Shiny id
 - Some chunk labels are assigned by dv.manager. Those lables have the namespace `odg-` (`odg-setup`, `odg-data_source`, ...).
   - No module id can be `odg` or start with `odg-`.
 - `<module_id>-`: the module's chunks.
-  - metareactive: labelled `<module_id>-<element_name>`. Characters knitr rejects become `_`.
-  - chunk: the module labels its own chunks. Every chunk must be labelled using the shiny namespace (`session$ns(NULL)` for a single chunk).
+  - The module labels its own chunks. Every chunk must be labelled using the shiny namespace (`session$ns(NULL)` for a single chunk).
   Any other id that must be unique in the document (e.g. LaTeX link targets) must be labelled and namespaced also.
-    - Unlabelled chunks are also an option, knitr numbers them.
 
 ## Code formatting with air
 
-The R code in the document is formatted with [air], using the following logic.
+The data source code dv.manager writes into the document is formatted with `air`, found with the following logic.
+Module chunks are inserted as they are.
 
 1. `options(dv_odg_air_path = "/path/to/air")`
 2. environment variable `DV_ODG_AIR_PATH`

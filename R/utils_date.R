@@ -50,8 +50,8 @@ get_date_range <- function(x) {
     }
   )
 
-  if (length(without_attr) > 0) {
-    # If there is no date in any of the data tables
+  if (length(without_attr) > 0 || length(with_attr) == 0) {
+    # If any data table has no date, or there are no data tables
     date_range <- c(NA, NA)
   } else {
     # Date lists are weird to work with, we need as a vector of dates to apply min and max below
@@ -61,4 +61,18 @@ get_date_range <- function(x) {
   }
 
   return(date_range)
+}
+
+#' @describeIn odg_exported_functions Format the `date_range` attribute that `add_date_range()` sets, as the app
+#'   header shows it. Returns a single string.
+#' @param date_range `[POSIXct(2) | Date(2)]` As set by `add_date_range()`.
+#' @export
+format_date_range <- function(date_range) {
+  is_date_pair <- checkmate::test_posixct(date_range, len = 2, any.missing = FALSE) ||
+    checkmate::test_date(date_range, len = 2, any.missing = FALSE)
+  if (!is_date_pair) {
+    return("Date unavailable")
+  }
+  dr <- format(date_range, "%Y-%b-%d (%Z)")
+  if (dr[1] != dr[2]) sprintf("%s - %s", dr[1], dr[2]) else dr[1]
 }

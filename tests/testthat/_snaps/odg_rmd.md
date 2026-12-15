@@ -1,57 +1,22 @@
-# odg_element_formatters formats PDF default elements, with a section header only for the first element
+# odg_element_formatters writes a section header only for the first element of a module
 
     Code
-      cat(first)
+      cat(header(make_element(is_first_module_element = TRUE)))
     Output
       \section{Module 1}
       
       \subsection{Element 1}
       
-      
-      
-      ```{r mod1-el1}
-      1 + 1
-      ```
 
 ---
 
     Code
-      cat(later)
+      cat(header(make_element(is_first_module_element = FALSE)))
     Output
       \subsection{Element 1}
       
-      
-      
-      ```{r mod1-el1}
-      1 + 1
-      ```
 
-# odg_element_formatters wraps PDF tables in a wide page
-
-    Code
-      cat(out)
-    Output
-      \beginwidepage{0}
-      
-      \begingroup
-      
-      \wptabfont
-      
-      \section{Module 1}
-      
-      \subsection{Element 1}
-      
-      
-      
-      ```{r mod1-el1}
-      1 + 1
-      ```
-      
-      \endgroup
-      
-      \stopwidepage
-
-# odg_element_formatters flags PDF errors with alertwarning
+# odg_element_formatters flags errors with alertwarning
 
     Code
       cat(out)
@@ -66,50 +31,7 @@
       \alertwarning{boom}
       ```
 
-# odg_element_formatters formats HTML elements, and table delegates to default
-
-    Code
-      cat(default_out)
-    Output
-      # Module 1
-      
-      ## Element 1
-      
-      
-      
-      ```{r mod1-el1}
-      1 + 1
-      ```
-
----
-
-    Code
-      cat(table_out)
-    Output
-      # Module 1
-      
-      ## Element 1
-      
-      
-      
-      ```{r mod1-el1}
-      1 + 1
-      ```
-
-# odg_element_formatters flags HTML errors with an alert div
-
-    Code
-      cat(out)
-    Output
-      # Module 1
-      
-      ## Element 1
-      
-      
-      
-      <div class = "alert alert-warning" role = "alert">boom</div>
-
-# build_odg_rmd assembles an HTML document from all pieces, in order
+# build_odg_rmd assembles the document from all pieces, in order
 
     Code
       cat(rmd)
@@ -123,74 +45,15 @@
       
       \pagestyle{headings}
       
-      # Module 1
+      CHUNK MARKUP
       
-      ## Element 1
+      \subsection{Element 2}
       
       
       
-      ```{r mod1-el1}
-      1 + 1
+      ```{=latex}
+      \alertwarning{boom}
       ```
-      
-      ## Element 2
-      
-      
-      
-      <div class = "alert alert-warning" role = "alert">boom</div>
-      
-      \pagestyle{plain}
-      
-      # Data source
-      
-      FIXTURE_DATE_SECTION
-      
-      FIXTURE_HARDCODED_HASH_SECTION
-      
-      FIXTURE_DYNAMIC_HASH_SECTION
-      
-      FIXTURE_FILTER_TXT_SECTION
-      
-      FIXTURE_FILTER_REFERENCE_SECTION
-      
-      FIXTURE_SESSION_INFO_TEMPLATE
-      
-      FIXTURE_FOOTER_TEMPLATE
-      
-
-# build_odg_rmd wraps a PDF table element in a wide page
-
-    Code
-      cat(rmd)
-    Output
-      FIXTURE_HEADER_TEMPLATE
-      
-      ```{r odg-data_source}
-      df <- load_data()
-      filtered_df <- filter_data(df)
-      ```
-      
-      \pagestyle{headings}
-      
-      \beginwidepage{0}
-      
-      \begingroup
-      
-      \wptabfont
-      
-      \section{Module 1}
-      
-      \subsection{Table 1}
-      
-      
-      
-      ```{r mod1-el1}
-      1 + 1
-      ```
-      
-      \endgroup
-      
-      \stopwidepage
       
       \pagestyle{plain}
       

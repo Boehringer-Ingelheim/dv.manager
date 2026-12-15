@@ -89,6 +89,21 @@ from_grouped_tbl_to_df_dataset_lists <- function(dataset_lists) {
   })
 }
 
+#' @describeIn odg_exported_functions Prepare a loaded dataset list as the app uses it in a session, character
+#'   columns as factors, every dataset an ungrouped data.frame, with its date range and name. Returns `dataset_list`
+#'   prepared.
+#' @param dataset_list_name `[character(1)]` Name of the dataset list in the app.
+#' @export
+prepare_dataset_list <- function(dataset_list, dataset_list_name) {
+  # `run_app()` already converts the dataset lists of the app, the document needs it as it loads them with `load_fn`.
+  # On a converted dataset list it copies no data and takes about a millisecond
+  dataset_list <- from_char_vars_to_factor_vars_dataset_list(dataset_list)
+  dataset_list <- from_grouped_tbl_to_df_dataset_list(dataset_list)
+  dataset_list <- add_date_range(dataset_list)
+  attr(dataset_list, "dataset_list_name") <- dataset_list_name
+  dataset_list
+}
+
 cache_dataset_list_function <- function(dataset_lists) {
   last_dataset_list_index_requested <- 0L
   last_dataset_list_returned <- NULL

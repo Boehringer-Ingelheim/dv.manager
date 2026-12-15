@@ -99,6 +99,30 @@ local({
   )
 
   test_that(
+    "process_dataset_filter_element - select_subset leaves out of the levels list the values the field does not have" |>
+      vdoc[["add_spec"]](c(
+        specs$FILTERING$FILTER_ACTIVE_DATASET_LIST,
+        specs$FILTERING$FILTER_SUPPORTED_TYPES,
+        specs$FILTERING$FILTER_INCLUDE_EXCLUDE_NA,
+        specs$FILTERING$FILTER_LEVEL_DROP
+      )),
+    {
+      e <- list(
+        kind = "filter",
+        operation = "select_subset",
+        values = c("NOT_IN_DATA", "c", "b"),
+        include_NA = FALSE,
+        variable = "subset_var",
+        dataset = "d1"
+      )
+      expected <- c(FALSE, TRUE, TRUE, FALSE, FALSE, FALSE)
+      processed_element <- process_dataset_filter_element(dataset_list = dataset_list, filter_element = e)
+      expect_identical(processed_element[["mask"]], expected)
+      expect_identical(processed_element[["lvls"]], list(subset_var = c("b", "c")))
+    }
+  )
+
+  test_that(
     "process_dataset_filter_element - select_subset empty vector assigned to the lvls of a variable is unambiguous" |>
       vdoc[["add_spec"]](c(
         specs$FILTERING$FILTER_ACTIVE_DATASET_LIST,
@@ -453,7 +477,7 @@ local({
 
       expect_error(
         process_dataset_filter_element(dataset_list = dataset_list, filter_element = e),
-        regexp = "Field values must be numerical",
+        regexp = "data[['d1']] col `subset_var` is not a numerical column, it is of class `factor`",
         fixed = TRUE
       )
     }
@@ -480,7 +504,40 @@ local({
 
       expect_error(
         process_dataset_filter_element(dataset_list = dataset_list, filter_element = e),
-        regexp = "Field values must be POSIX.ct or Date",
+        regexp = "data[['d1']] col `subset_var` is not a date column, it is of class `factor`",
+        fixed = TRUE
+      )
+    }
+  )
+
+  test_that(
+    "process_dataset_filter_element - select_subset filter fail when the field is not categorical" |>
+      vdoc[["add_spec"]](c(
+        specs$FILTERING$FILTER_ACTIVE_DATASET_LIST,
+        specs$FILTERING$FILTER_SUPPORTED_TYPES,
+        specs$FILTERING$FILTER_INCLUDE_EXCLUDE_NA,
+        specs$FILTERING$FILTER_LEVEL_DROP
+      )),
+    {
+      e <- list(
+        kind = "filter",
+        operation = "select_subset",
+        values = c("1"),
+        include_NA = FALSE,
+        variable = "range_var",
+        dataset = "d1"
+      )
+
+      expect_error(
+        process_dataset_filter_element(dataset_list = dataset_list, filter_element = e),
+        regexp = "data[['d1']] col `range_var` is not a categorical column, it is of class `integer`",
+        fixed = TRUE
+      )
+
+      e[["variable"]] <- "date_var"
+      expect_error(
+        process_dataset_filter_element(dataset_list = dataset_list, filter_element = e),
+        regexp = "data[['d1']] col `date_var` is not a categorical column, it is of class `Date`",
         fixed = TRUE
       )
     }
@@ -1761,9 +1818,10 @@ local({
         specs$FILTERING$FILTER_GLOBAL_KEY
       )),
     {
+      # Factors, as `prepare_dataset_list()` makes them: only factors carry levels
       dataset_list <- list(
-        d1 = data.frame(var1 = c("a", "b"), sbj = c("SBJ1", "SBJ2")),
-        d2 = data.frame(var1 = "a", sbj = "SBJ3")
+        d1 = data.frame(var1 = factor(c("a", "b")), sbj = c("SBJ1", "SBJ2")),
+        d2 = data.frame(var1 = factor("a"), sbj = "SBJ3")
       )
 
       e <- list(
@@ -1844,7 +1902,7 @@ local({
         ds = list(mask = c(TRUE, FALSE, TRUE), lvls = list())
       )
     )
-    res <- get_filtered_dataset(ufd_with_fi, "ds")
+    res <- get_filtered_dataset(ufd_with_fi[["unfiltered_dataset_list"]], ufd_with_fi[["filter_info"]], "ds")
     expect_equal(nrow(res), 2)
     expect_equal(res$id, c(1L, 3L))
     expect_false(lobstr::obj_addr(res$id) == lobstr::obj_addr(ufd_with_fi$unfiltered_dataset_list$ds$id))
@@ -1859,7 +1917,12 @@ local({
         ds = list(mask = c(TRUE, TRUE, TRUE), lvls = list())
       )
     )
-    res <- get_filtered_dataset(ufd_with_fi, "ds", mask = c(TRUE, FALSE, TRUE))
+    res <- get_filtered_dataset(
+      ufd_with_fi[["unfiltered_dataset_list"]],
+      ufd_with_fi[["filter_info"]],
+      "ds",
+      mask = c(TRUE, FALSE, TRUE)
+    )
     expect_equal(res$id, c(1L, 3L))
     expect_false(lobstr::obj_addr(res$id) == lobstr::obj_addr(ufd_with_fi$unfiltered_dataset_list$ds$id))
   })
@@ -1874,7 +1937,12 @@ local({
       )
     )
 
-    res <- get_filtered_dataset(ufd_with_fi, "ds", vars = c("a", "c"))
+    res <- get_filtered_dataset(
+      ufd_with_fi[["unfiltered_dataset_list"]],
+      ufd_with_fi[["filter_info"]],
+      "ds",
+      vars = c("a", "c")
+    )
     expect_equal(names(res), c("a", "c"))
     expect_true(lobstr::obj_addr(res$a) == lobstr::obj_addr(ufd_with_fi$unfiltered_dataset_list$ds$a))
     expect_true(lobstr::obj_addr(res$c) == lobstr::obj_addr(ufd_with_fi$unfiltered_dataset_list$ds$c))
@@ -1892,7 +1960,13 @@ local({
       )
     )
 
-    res <- get_filtered_dataset(ufd_with_fi, "ds", vars = c("x"), mask = c(TRUE, FALSE, FALSE))
+    res <- get_filtered_dataset(
+      ufd_with_fi[["unfiltered_dataset_list"]],
+      ufd_with_fi[["filter_info"]],
+      "ds",
+      vars = c("x"),
+      mask = c(TRUE, FALSE, FALSE)
+    )
     expect_equal(attr(res$x, "label"), "label")
   })
 
@@ -1907,7 +1981,7 @@ local({
       )
     )
 
-    res <- get_filtered_dataset(ufd_with_fi, "ds")
+    res <- get_filtered_dataset(ufd_with_fi[["unfiltered_dataset_list"]], ufd_with_fi[["filter_info"]], "ds")
     expect_true(lobstr::obj_addr(res$a) == lobstr::obj_addr(ufd_with_fi$unfiltered_dataset_list$ds$a))
     expect_true(lobstr::obj_addr(res$b) == lobstr::obj_addr(ufd_with_fi$unfiltered_dataset_list$ds$b))
     expect_true(lobstr::obj_addr(res$c) == lobstr::obj_addr(ufd_with_fi$unfiltered_dataset_list$ds$c))
@@ -1925,7 +1999,10 @@ local({
       )
     )
 
-    res <- attr(get_filtered_dataset(ufd_with_fi, "ds"), "label")
+    res <- attr(
+      get_filtered_dataset(ufd_with_fi[["unfiltered_dataset_list"]], ufd_with_fi[["filter_info"]], "ds"),
+      "label"
+    )
     expect_identical(res, "label")
   })
 
@@ -2146,6 +2223,33 @@ local({
   )
 
   test_that(
+    "get_single_filter_data show name, label and class for columns of unknown kind" |>
+      vdoc[["add_spec"]](c(
+        specs$FILTERING$FILTER_ACTIVE_DATASET_LIST,
+        specs$FILTERING$FILTER_SUPPORTED_TYPES
+      )),
+    {
+      # Time columns read by haven (`hms`) are `difftime`
+      d <- data.frame(
+        var = as.difftime(c(1, 2, NA), units = "hours")
+      )
+      attr(d[["var"]], "label") <- "var_label"
+      r <- get_single_filter_data(d)
+      expect_length(r, 1)
+      expect_identical(
+        r[[1]],
+        list(
+          "var",
+          "var_label",
+          "difftime",
+          "unknown",
+          NA_integer_
+        )
+      )
+    }
+  )
+
+  test_that(
     "get_single_filter_data returns one entry per column" |>
       vdoc[["add_spec"]](c(
         specs$FILTERING$FILTER_ACTIVE_DATASET_LIST,
@@ -2159,6 +2263,24 @@ local({
       )
       r <- get_single_filter_data(d)
       expect_length(r, 2)
+    }
+  )
+
+  test_that(
+    "get_filter_kind classifies columns as the filter offers them" |>
+      vdoc[["add_spec"]](specs$FILTERING$FILTER_SUPPORTED_TYPES),
+    {
+      K <- FC$KIND
+      expect_identical(get_filter_kind(factor("a")), K$CATEGORICAL)
+      expect_identical(get_filter_kind("a"), K$CATEGORICAL)
+      expect_identical(get_filter_kind(TRUE), K$CATEGORICAL)
+      expect_identical(get_filter_kind(1L), K$NUMERICAL)
+      expect_identical(get_filter_kind(1.5), K$NUMERICAL)
+      expect_identical(get_filter_kind(as.Date("2024-01-01")), K$DATE)
+      expect_identical(get_filter_kind(as.POSIXct("2024-01-01", tz = "UTC")), K$DATE)
+      expect_identical(get_filter_kind(as.POSIXlt("2024-01-01", tz = "UTC")), K$UNKNOWN)
+      expect_identical(get_filter_kind(as.difftime(1, units = "days")), K$UNKNOWN)
+      expect_identical(get_filter_kind(list(1)), K$UNKNOWN)
     }
   )
 
@@ -2196,7 +2318,7 @@ local({
     }
   )
 
-  test_that("combine_filter_info returns combined filter info", {
+  test_that("merge_filter_info returns combined filter info", {
     # Both in subject and in dataset
     # Subject is copied
     # Datasets are combined (Both and 1 in one and not in the other)
@@ -2291,8 +2413,18 @@ local({
     )
 
     expect_identical(
-      combine_filter_info(filter_info),
+      merge_filter_info(filter_info),
       expected_filter_info
+    )
+  })
+
+  test_that("merge_filter_info returns the error list of a filter with errors", {
+    error_list <- new_error_list()
+    error_list$push(FC$ERRORS$FILTER_IS_NA)
+
+    expect_identical(
+      merge_filter_info(list(result = NULL, error_list = error_list)),
+      list(result = NULL, error_list = error_list)
     )
   })
 })
@@ -2315,6 +2447,41 @@ local({
         "All values must be contained in reference",
         fixed = TRUE
       )
+    }
+  )
+})
+
+local({
+  test_that(
+    "check_saved_filter_states keeps every saved filter and gives the problems of those that do not apply" |>
+      vdoc[["add_spec"]](c(specs$FILTERING$FILTER_SAVE_RESTORE, specs$FILTERING$FILTER_BOOKMARKABLE)),
+    {
+      dataset_list <- structure(
+        list(adsl = data.frame(USUBJID = paste0("S", 1:4), AGE = c(20, 30, 40, 50))),
+        dataset_list_name = "B"
+      )
+      range_json <- function(variable) {
+        sprintf(
+          paste0(
+            '{"filters": {"datasets_filter": {"children": []}, "subject_filter": {"children": [',
+            '{"kind": "filter", "dataset": "adsl", "operation": "select_range", "variable": "%s", ',
+            '"min": 0, "max": 30, "include_NA": false}]}}, "dataset_list_name": "A"}'
+          ),
+          variable
+        )
+      }
+
+      saved_states <- list(only_a = range_json("SEX"), both = range_json("AGE"), broken = "{")
+      res <- check_saved_filter_states(saved_states, dataset_list, "USUBJID")
+      expect_identical(res[["saved_states"]], saved_states)
+      expect_identical(names(res[["problems"]]), c("only_a", "broken"))
+      expect_match(res[["problems"]][["only_a"]], "SEX")
+      expect_identical(res[["problems"]][["broken"]], "It is not valid JSON.")
+
+      # A named list, so the filter receives a JSON object
+      none <- check_saved_filter_states(NULL, dataset_list, "USUBJID")
+      expect_identical(none[["problems"]], stats::setNames(list(), character(0)))
+      expect_identical(none[["saved_states"]], stats::setNames(list(), character(0)))
     }
   )
 })
@@ -2634,7 +2801,7 @@ local({
       )
     }))
 
-    url <- "?_inputs_&filter-IGNORE_INPUT=null&__tabset_0__=%22mod%22&open_options_modal=0&selector=%22dl1%22&click=true&filter-checkbox=false&filter-log=null&filter-filter_state_json_input=%22%7B%5C%22filters%5C%22%3A%7B%5C%22datasets_filter%5C%22%3A%7B%5C%22children%5C%22%3A%5B%5D%7D%2C%5C%22subject_filter%5C%22%3A%7B%5C%22children%5C%22%3A%5B%7B%5C%22kind%5C%22%3A%5C%22filter%5C%22%2C%5C%22dataset%5C%22%3A%5C%22ds1%5C%22%2C%5C%22operation%5C%22%3A%5C%22select_subset%5C%22%2C%5C%22variable%5C%22%3A%5C%22sbj_var%5C%22%2C%5C%22values%5C%22%3A%5B%5C%22SBJ-1%5C%22%5D%2C%5C%22include_NA%5C%22%3Afalse%7D%5D%7D%7D%2C%5C%22dataset_list_name%5C%22%3A%5C%22dl1%5C%22%7D%22"
+    url <- "?_inputs_&filter-IGNORE_INPUT=null&__tabset_0__=%22mod%22&open_options_modal=0&dataset_list_selector=%22dl1%22&click=true&filter-checkbox=false&filter-log=null&filter-filter_state_json_input=%22%7B%5C%22filters%5C%22%3A%7B%5C%22datasets_filter%5C%22%3A%7B%5C%22children%5C%22%3A%5B%5D%7D%2C%5C%22subject_filter%5C%22%3A%7B%5C%22children%5C%22%3A%5B%7B%5C%22kind%5C%22%3A%5C%22filter%5C%22%2C%5C%22dataset%5C%22%3A%5C%22ds1%5C%22%2C%5C%22operation%5C%22%3A%5C%22select_subset%5C%22%2C%5C%22variable%5C%22%3A%5C%22sbj_var%5C%22%2C%5C%22values%5C%22%3A%5B%5C%22SBJ-1%5C%22%5D%2C%5C%22include_NA%5C%22%3Afalse%7D%5D%7D%7D%2C%5C%22dataset_list_name%5C%22%3A%5C%22dl1%5C%22%7D%22"
 
     test_that(
       "Bookmark can be restored | Bookmark overrides state" |>
@@ -2826,7 +2993,7 @@ local({
         specs$FILTERING$FILTER_BOOKMARKABLE
       )),
     {
-      url <- '?_inputs_&open_options_modal=0&selector="dl1"&click=true&filter-blockly-filter-checkbox=false&nav_header="afmm"&filter-saved_filter_state_json_msg_input="%5B%5D"&filter-filter_state_json_input="%7B%5C"filters%5C"%3A%7B%5C"datasets_filter%5C"%3A%7B%5C"children%5C"%3A%5B%5D%7D%2C%5C"subject_filter%5C"%3A%7B%5C"children%5C"%3A%5B%7B%5C"kind%5C"%3A%5C"row_operation%5C"%2C%5C"operation%5C"%3A%5C"and%5C"%2C%5C"children%5C"%3A%5B%7B%5C"kind%5C"%3A%5C"filter%5C"%2C%5C"dataset%5C"%3A%5C"ds1%5C"%2C%5C"operation%5C"%3A%5C"select_subset%5C"%2C%5C"variable%5C"%3A%5C"sbj_var%5C"%2C%5C"values%5C"%3A%5B%5C"SBJ-1%5C"%5D%2C%5C"include_NA%5C"%3Atrue%7D%5D%7D%5D%7D%7D%2C%5C"dataset_list_name%5C"%3A%5C"dl1%5C"%7D"&_values_&subgroup-subgroups=%5B%5D'
+      url <- '?_inputs_&open_options_modal=0&dataset_list_selector="dl1"&click=true&filter-blockly-filter-checkbox=false&nav_header="afmm"&filter-saved_filter_state_json_msg_input=%7B%7D&filter-filter_state_json_input="%7B%5C"filters%5C"%3A%7B%5C"datasets_filter%5C"%3A%7B%5C"children%5C"%3A%5B%5D%7D%2C%5C"subject_filter%5C"%3A%7B%5C"children%5C"%3A%5B%7B%5C"kind%5C"%3A%5C"row_operation%5C"%2C%5C"operation%5C"%3A%5C"and%5C"%2C%5C"children%5C"%3A%5B%7B%5C"kind%5C"%3A%5C"filter%5C"%2C%5C"dataset%5C"%3A%5C"ds1%5C"%2C%5C"operation%5C"%3A%5C"select_subset%5C"%2C%5C"variable%5C"%3A%5C"sbj_var%5C"%2C%5C"values%5C"%3A%5B%5C"SBJ-1%5C"%5D%2C%5C"include_NA%5C"%3Atrue%7D%5D%7D%5D%7D%7D%2C%5C"dataset_list_name%5C"%3A%5C"dl1%5C"%7D"&_values_&subgroup-subgroups=%5B%5D'
 
       root_app <- start_app_driver(rlang::quo({
         dv.manager:::run_app(
@@ -3023,6 +3190,72 @@ local({
       expect_identical(
         levels(export[["ds2"]][["sbj_var"]]),
         c("SBJ-1", "SBJ-2", "SBJ-3", "SBJ-4", "SBJ-5", "SBJ-6")
+      )
+    }
+  )
+})
+
+# A filter state written for other data (dv-manager#122): in `dl` no subject has `SEX` `F`, in `dl_num` `SEX` is numeric
+local({
+  adsl <- data.frame(USUBJID = paste0("S", 1:4), SEX = factor(rep("M", 4)), AGE = 1:4)
+  dl <- structure(list(adsl = adsl), dataset_list_name = "dl")
+  adsl[["SEX"]] <- 1:4
+  dl_num <- structure(list(adsl = adsl), dataset_list_name = "dl_num")
+
+  subset_sex_f <- paste0(
+    '{"kind":"filter","dataset":"adsl","operation":"select_subset","variable":"SEX",',
+    '"values":["F"],"include_NA":false}'
+  )
+  range_age <- paste0(
+    '{"kind":"filter","dataset":"adsl","operation":"select_range","variable":"AGE",',
+    '"min":1,"max":2,"include_NA":false}'
+  )
+  json_state <- function(child, dataset_list_name) {
+    sprintf(
+      '{"filters":{"datasets_filter":{"children":[]},"subject_filter":{"children":[%s]}},"dataset_list_name":"%s"}',
+      child,
+      dataset_list_name
+    )
+  }
+  union_state <- json_state(
+    sprintf('{"kind":"set_operation","operation":"union","children":[%s,%s]}', subset_sex_f, range_age),
+    "dl"
+  )
+
+  test_that(
+    "a filter on a level the data does not have selects none of its rows, and the filtered data keeps its levels" |>
+      vdoc[["add_spec"]](c(
+        specs$FILTERING$FILTER_ACTIVE_DATASET_LIST,
+        specs$FILTERING$FILTER_LEVEL_DROP
+      )),
+    {
+      filter_info <- filter_info_from_json(dl, union_state, "USUBJID")
+      expect_false(filter_info[["error_list"]]$any())
+
+      fd <- get_filtered_dataset_list(dl, filter_info[["result"]][["filter_info"]])
+      expect_identical(fd[["adsl"]][["USUBJID"]], c("S1", "S2"))
+      expect_identical(levels(fd[["adsl"]][["SEX"]]), "M")
+    }
+  )
+
+  test_that(
+    "check_filter_state accepts a filter on a level the data does not have" |>
+      vdoc[["add_spec"]](specs$FILTERING$FILTER_INITIAL_STATE),
+    {
+      expect_identical(check_filter_state(union_state, dl, "USUBJID"), character(0))
+    }
+  )
+
+  test_that(
+    "check_filter_state rejects a filter by values on a column that is not categorical in this dataset list" |>
+      vdoc[["add_spec"]](specs$FILTERING$FILTER_INITIAL_STATE),
+    {
+      problems <- check_filter_state(json_state(subset_sex_f, "dl"), dl_num, "USUBJID")
+      expect_length(problems, 1)
+      expect_match(
+        problems,
+        "data[['adsl']] col `SEX` is not a categorical column, it is of class `integer`",
+        fixed = TRUE
       )
     }
   )

@@ -52,8 +52,6 @@ local({
     ))
     app$wait_for_idle()
 
-    # unrequired right now but it will be in the future when more formats are available
-    app$set_inputs(!!ODG$ID$OUTPUT_FORMAT := ODG$OUTPUT_FORMAT$PDF, wait_ = FALSE)
     app$set_inputs(!!ODG$ID$FILE_NAME := "My report", wait_ = FALSE)
     app$wait_for_idle()
 

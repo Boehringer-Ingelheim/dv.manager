@@ -1,3 +1,30 @@
+# dv.manager 3.2.2-9003
+
+ - UI and functionality:
+   - Datasets are now static for a given session, including subgroups. Modules receive a static dataset plus a reactive
+   filter information `afmm[["filter_info"]]`.
+   - Switching datasets or adding subgroups now implies opening a new session. State of the app is bookmarked before
+   opening the new session, so the state is preserved.
+   - Subgroups can now be modified and removed.      
+   - Saved filter states are now checked on startup and disabled if the filter cannot be applied to the dataset.      
+   - Problems with the filters or subgroups loaded at start are listed in a single warning
+   - Apps without data disable the ODG button and hide the subgroup menu
+   - Modules get the filter information in `afmm[["filter_info"]]`
+
+ - ODG:
+   - HTML format is removed
+   - ODG no longer uses `shinymeta` (although it is still compatible with it), see
+     `vignette("odg")`
+   
+ - Breaking changes:
+   - The dataset list selector input id changes from `selector` to `dataset_list_selector`
+   - `afmm[["url_parameters"]]` and the `data_name` URL parameter are removed
+   - `afmm[["unfiltered_dataset_list_with_filter_info"]]` is deprecated
+   
+ - Bugfix:
+   - Filter no longer fails when a filter selects values a column not present in the dataset
+   - Backslashes in filter values and backticks in module names or labels no longer break the ODG document
+
 # dv.manager 3.2.2-9002
 
  - UI and functionality:

@@ -28,8 +28,6 @@ the server function is called. This parameter by convention usually called `afmm
   
 1. **filtered_dataset_list**: a reactive list containing the tables inside the selected dataset after filtering them.
   
-1. **url_parameters**: a reactive list of the parameters passed in the url.
-  
 1. **dataset_metadata**: a list with the following entries:
    a. **name**: a reactive string with the name of the selected dataset
    a. **date_range**: a reactive character vector with two entries earliest and latest modification date in the dataset.

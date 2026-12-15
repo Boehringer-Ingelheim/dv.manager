@@ -28,12 +28,11 @@ test_that(
       filter_dataset_name = "a",
       module_info = module_info,
       filter_key = "mpg",
-      filter_info = list(filter_default_state = NULL),
       enable_subgroup = FALSE
     )
 
     shiny::testServer(app_server_test(testing_options), {
-      session$setInputs(selector = "DS1")
+      session$setInputs(!!ID$DATASET_LIST_SELECTOR := "DS1")
       expect_equal(output$dataset_name, "Dataset name: DS1")
     }) |>
       expect_warning(regexp = "[abc]{1} has no date. no meta attribute or no mtime entry") |>
@@ -68,12 +67,11 @@ test_that(
       filter_dataset_name = "a",
       module_info = module_info,
       filter_key = "mpg",
-      filter_info = list(filter_default_state = NULL),
       enable_subgroup = FALSE
     )
 
     shiny::testServer(app_server_test(testing_options), {
-      session$setInputs(selector = "DS1")
+      session$setInputs(!!ID$DATASET_LIST_SELECTOR := "DS1")
       expect_equal(output$dataset_name, "Dataset name: DS1")
     }) |>
       expect_warning(regexp = "[abc]{1} has no date. no meta attribute or no mtime entry") |>
@@ -105,7 +103,6 @@ test_that(
     testing_options <- list(
       afmm_static = afmm_static,
       module_info = module_info,
-      filter_info = list(filter_default_state = NULL),
       enable_subgroup = FALSE
     )
 
@@ -135,12 +132,11 @@ test_that(
       filter_dataset_name = "a",
       module_info = module_info,
       filter_key = "mpg",
-      filter_info = list(filter_default_state = NULL),
       enable_subgroup = FALSE
     )
 
     shiny::testServer(app_server_test(testing_options), {
-      session$setInputs(selector = "DS1")
+      session$setInputs(!!ID$DATASET_LIST_SELECTOR := "DS1")
       expect_equal(output$dataset_name, "Dataset name: DS1")
     }) |>
       expect_warning(regexp = "[abc]{1} has no date. no meta attribute or no mtime entry") |>
@@ -166,11 +162,10 @@ test_that(
       filter_dataset_name = NULL,
       module_info = module_info,
       filter_key = NULL,
-      filter_info = list(filter_default_state = NULL),
       enable_subgroup = FALSE
     )
 
-    testServer(app_server_test(testing_options), {
+    shiny::testServer(app_server_test(testing_options), {
       expect_equal(module_output[["mod_1"]], 1)
     })
   }
@@ -196,7 +191,6 @@ test_that(
       afmm_static = afmm_static,
       module_info = module_info,
       filter_key = NULL,
-      filter_info = list(filter_default_state = NULL),
       enable_subgroup = FALSE
     )
     shiny::testServer(app_server_test(testing_options), {}) |>
@@ -245,14 +239,13 @@ test_that(
       filter_dataset_name = "a",
       module_info = module_info,
       filter_key = "mpg",
-      filter_info = list(filter_default_state = NULL),
       enable_subgroup = FALSE
     )
 
     withr::local_locale(.new = list("LC_TIME" = "en_US.UTF-8"))
 
     shiny::testServer(app_server_test(testing_options), {
-      session$setInputs(selector = "DS1")
+      session$setInputs(!!ID$DATASET_LIST_SELECTOR := "DS1")
       expect_equal(output$dataset_date, "Dataset date: 2021-Jan-13 (UTC) - 2021-Jan-16 (UTC)")
     })
   }
@@ -295,14 +288,13 @@ test_that(
       filter_dataset_name = "a",
       module_info = module_info,
       filter_key = "mpg",
-      filter_info = list(filter_default_state = NULL),
       enable_subgroup = FALSE
     )
 
     withr::local_locale(.new = list("LC_TIME" = "en_US.UTF-8"))
 
     shiny::testServer(app_server_test(testing_options), {
-      session$setInputs(selector = "DS1")
+      session$setInputs(!!ID$DATASET_LIST_SELECTOR := "DS1")
       expect_equal(output$dataset_date, "Dataset date: 2021-Jan-13 (UTC)")
     })
   }
@@ -329,12 +321,9 @@ test_that(
         }
       )
 
-    datasets <- list(
-      DS1 = domain_list,
-      DS2 = domain_list
-    )
-
-    attr(datasets[["DS2"]][["a"]], "meta") <- list(mtime = NULL)
+    # The session loads the first dataset list
+    datasets <- list(DS1 = domain_list)
+    attr(datasets[["DS1"]][["a"]], "meta") <- list(mtime = NULL)
 
     module_info <- resolve_module_list(list())
     afmm_static <- list(
@@ -347,16 +336,12 @@ test_that(
       filter_dataset_name = "a",
       module_info = module_info,
       filter_key = "mpg",
-      filter_info = list(filter_default_state = NULL),
       enable_subgroup = FALSE
     )
 
     withr::local_locale(.new = list("LC_TIME" = "en_US.UTF-8"))
 
     shiny::testServer(app_server_test(testing_options), {
-      session$setInputs(selector = "DS1")
-      expect_equal(output$dataset_date, "Dataset date: 2021-Jan-13 (UTC)")
-      session$setInputs(selector = "DS2")
       expect_equal(output$dataset_date, "Dataset date: Date unavailable")
     }) |>
       expect_warning(regexp = "a has no date. no meta attribute or no mtime entry")
@@ -392,7 +377,6 @@ test_that(
       module_info = module_info,
       filter_key = "mpg",
       reload_period = lubridate::duration(1, "seconds"),
-      filter_info = list(filter_default_state = NULL),
       enable_subgroup = FALSE
     )
     withr::with_dir(tempdir(), {
@@ -421,20 +405,20 @@ test_that("app_server_ errors when a module has ODG elements unnamed or repeated
     list(
       afmm_static = list(data = list(), module_names = module_info[["module_name"]]),
       module_info = module_info,
-      filter_info = list(filter_default_state = NULL),
       enable_subgroup = FALSE,
       enable_odg = TRUE
     )
   }
   msg <- "ODG elements for module mod_odg are not named or names are not unique"
+  element <- function(label) list(label = label, codegen = list(pdf = function(header) ""))
 
-  unnamed <- odg_testing_options(list(list(label = "a"), list(label = "b")))
+  unnamed <- odg_testing_options(list(element("a"), element("b")))
   expect_error(shiny::testServer(app_server_test(unnamed), {}), msg)
 
-  repeated <- odg_testing_options(list(x = list(label = "a"), x = list(label = "b")))
+  repeated <- odg_testing_options(list(x = element("a"), x = element("b")))
   expect_error(shiny::testServer(app_server_test(repeated), {}), msg)
 
-  unique_names <- odg_testing_options(list(x = list(label = "a"), y = list(label = "b")))
+  unique_names <- odg_testing_options(list(x = element("a"), y = element("b")))
   expect_no_error(shiny::testServer(app_server_test(unique_names), {}))
 })
 
@@ -444,15 +428,15 @@ test_that("app_server_ errors when two ODG elements end up with the same chunk l
     list(
       afmm_static = list(data = list(), module_names = module_info[["module_name"]]),
       module_info = module_info,
-      filter_info = list(filter_default_state = NULL),
       enable_subgroup = FALSE,
       enable_odg = TRUE
     )
   }
   odg_module <- function(module_id, element_names) {
+    element <- list(codegen = list(pdf = function(header) ""))
     list(
       ui = function(module_id) NULL,
-      server = function(afmm) list(to_odg = stats::setNames(lapply(element_names, function(x) list()), element_names)),
+      server = function(afmm) list(to_odg = stats::setNames(rep(list(element), length(element_names)), element_names)),
       module_id = module_id
     )
   }
@@ -485,7 +469,6 @@ test_that("afmm exposes only the public ODG variable names to modules", {
   testing_options <- list(
     afmm_static = list(data = list(), module_names = module_info[["module_name"]]),
     module_info = module_info,
-    filter_info = list(filter_default_state = NULL),
     enable_subgroup = FALSE,
     enable_odg = TRUE
   )
@@ -495,10 +478,12 @@ test_that("afmm exposes only the public ODG variable names to modules", {
     expect_identical(
       unclass(afmm_static[["odg"]][["id"]]),
       list(
-        SELECTED_DATASET_LIST = "selected_dataset_list",
-        UNFILTERED_DATASET_LIST = "unfiltered_dataset_list",
-        FILTERED_DATASET_LIST = "filtered_dataset_list",
-        UNFILTERED_INFO_DATASET_LIST = "unfiltered_dataset_list_with_filter_info"
+        FILTER_KEY = "odg_filter_key",
+        DATASET_LIST = "odg_dataset_list",
+        FILTER_JSON = "odg_filter_json",
+        FILTER_INFO = "odg_filter_info",
+        UNFILTERED_INFO_DATASET_LIST = "odg_unfiltered_dataset_list_with_filter_info",
+        FILTERED_DATASET_LIST = "odg_filtered_dataset_list"
       )
     )
   })

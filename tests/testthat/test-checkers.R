@@ -584,13 +584,13 @@ test_that(
   }
 )
 
-test_that("check_set_filter_info should error when filter_default_state is not a JSON parsable string", {
-  check_set_filter_info("UNPARSABLE") |>
+test_that("check_set_filter_default_state should error when filter_default_state is not a JSON parsable string", {
+  check_set_filter_default_state("UNPARSABLE") |>
     expect_error(regexp = "^`filter_default_state` cannot be parsed as JSON")
 })
 
-test_that("check_set_filter_info should error when filter_default_state is not a JSON parsable string", {
-  check_set_filter_info("UNPARSABLE") |>
+test_that("check_set_filter_default_state should error when filter_default_state is not a JSON parsable string", {
+  check_set_filter_default_state("UNPARSABLE") |>
     expect_error(regexp = "^`filter_default_state` cannot be parsed as JSON")
 })
 
@@ -600,23 +600,23 @@ test_that("check_parsable_json_input should error when passed a JSON parsable st
 })
 
 
-test_that("check_set_filter_info should return the JSON string", {
-  expect_identical(check_set_filter_info("{}")[["filter_default_state"]], "{}")
+test_that("check_set_filter_default_state should return the JSON string", {
+  expect_identical(check_set_filter_default_state("{}"), "{}")
 })
 
-test_that("check_set_filter_info should error when filter_default_state is not a JSON parsable file", {
+test_that("check_set_filter_default_state should error when filter_default_state is not a JSON parsable file", {
   tmp_file <- tempfile()
   writeLines("UNPARSABLE", tmp_file)
   on.exit(unlink(tmp_file), add = TRUE)
-  check_set_filter_info(tmp_file) |>
+  check_set_filter_default_state(tmp_file) |>
     expect_error(regexp = "^`filter_default_state` cannot be parsed as JSON")
 })
 
-test_that("check_set_filter_info should return the JSON string inside a file", {
+test_that("check_set_filter_default_state should return the JSON string inside a file", {
   tmp_file <- tempfile()
   writeLines("{}", tmp_file)
   on.exit(unlink(tmp_file), add = TRUE)
-  expect_identical(check_set_filter_info(tmp_file)[["filter_default_state"]], "{}")
+  expect_identical(check_set_filter_default_state(tmp_file), "{}")
 })
 
 test_that("check_set_subgroup_info should return a list with enable entry", {

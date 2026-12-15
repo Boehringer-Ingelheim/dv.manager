@@ -28,23 +28,6 @@
                     <script data-bslib-card-init>bslib.Card.initializeAllCards();</script>
                   </div>
                   <div class="card bslib-card bslib-mb-spacing html-fill-item html-fill-container" data-bslib-card-init data-require-bs-caller="card()" data-require-bs-version="5">
-                    <div class="card-header bslib-gap-spacing">Format</div>
-                    <div class="card-body bslib-gap-spacing html-fill-item html-fill-container" style="margin-top:auto;margin-bottom:auto;flex:1 1 auto;">
-                      <div id="test-output_format" class="form-group shiny-input-radiogroup shiny-input-container" role="radiogroup" aria-labelledby="test-output_format-label">
-                        <label class="control-label shiny-label-null" for="test-output_format" id="test-output_format-label"></label>
-                        <div class="shiny-options-group">
-                          <div class="radio">
-                            <label>
-                              <input type="radio" name="test-output_format" value="pdf" checked="checked"/>
-                              <span>PDF</span>
-                            </label>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                    <script data-bslib-card-init>bslib.Card.initializeAllCards();</script>
-                  </div>
-                  <div class="card bslib-card bslib-mb-spacing html-fill-item html-fill-container" data-bslib-card-init data-require-bs-caller="card()" data-require-bs-version="5">
                     <div class="card-header bslib-gap-spacing">File name</div>
                     <div class="card-body bslib-gap-spacing html-fill-item html-fill-container" style="margin-top:auto;margin-bottom:auto;flex:1 1 auto;">
                       <div class="form-group shiny-input-container" style="width:100%;">
