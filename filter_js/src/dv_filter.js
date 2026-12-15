@@ -1935,9 +1935,16 @@ let get_filter_state = function (simple_root_el, dataset_list_name) {
   __time_function_start()
 
   if(simple_root_el[SC.PROPERTY.STATE_OVERRIDE]!== undefined) {
-    // We override the dataset name
-    // Otherwise if state override belong to another dataset filter never passes the req in the server
-    // This is temporal until we remove all code belonging to dataset name
+    /*
+    Override uses the previously sent filter state.
+    Situations we have selected dsl1, we set an state incompatible state in advanced and switch to basic.
+    The current state that has dataset_list_name field set as dsl1 is stored as the override value.
+    We switch to dsl2 the filter is still incompatible, so override is sent to the server,
+    the server checks that the field dataset_list_name matches the currently selected dataset_list,
+    it does not because the state belongs to the previous one. Therefore we need to update it.
+
+    Long term solution would be removing all code that is required because of a not any more possible dataset switch.
+    */
     return { ...simple_root_el[SC.PROPERTY.STATE_OVERRIDE], dataset_list_name: dataset_list_name };    
   }
 
