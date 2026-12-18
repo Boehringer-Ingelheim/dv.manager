@@ -1,5 +1,7 @@
 template:
   bootstrap: 5
+
+url: https://boehringer-ingelheim.github.io/dv.manager
   
 navbar:
   type: inverted
